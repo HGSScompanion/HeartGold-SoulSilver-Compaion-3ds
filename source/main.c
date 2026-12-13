@@ -16420,6 +16420,28 @@ static void dxWrap(u32 col, const char *txt, int w) {
         p = e; while (txt[p] == ' ') p++;
     }
 }
+/* who hands over a gift Pokemon and where, shown under the gift rows of the WHERE page */
+static const char *dxGiftNote(int sp, const char *loc, int area) {
+    const char *a = area ? mapAreaName[area] : "";
+    if (!strcmp(loc, "New Bark Town")) return "Professor Elm's lab: choose one of the three Poke Balls on the table.";
+    if (!strcmp(loc, "Pallet Town")) return "Professor Oak's lab: choose one of the three Poke Balls, after you beat Red.";
+    if (!strcmp(loc, "Saffron City")) return "Silph Co.: the president gives you one Hoenn starter, after you beat Red and have a Kanto starter.";
+    if (!strcmp(loc, "Pewter City")) return "Pewter Museum of Science: hand the matching fossil to the scientist to have it revived.";
+    if (!strcmp(loc, "Celadon City")) return "Celadon Game Corner Prize Corner: trade in coins for it.";
+    if (!strcmp(loc, "Violet City")) {
+        if (sp == 175) return "Poke Mart: Elm's assistant gives you the Egg after you win the Zephyr Badge.";
+        return "Pokemon Center: give the Ruins of Alph password to get an Egg (Mareep, Wooper or Slugma).";
+    }
+    if (!strcmp(loc, "Goldenrod City")) {
+        if (!strcmp(a, "Bill's House")) return "Bill's house: Bill gives you Eevee.";
+        if (!strcmp(a, "North Gate")) return "North Gate: an officer gives you a Spearow carrying a letter to deliver on Route 31.";
+        return "Goldenrod Game Corner prize counter: trade in coins for it.";
+    }
+    if (!strcmp(loc, "Cianwood City")) return sp == 213 ? "Kirk's house: the Mania gives you Shuckle." : "Cianwood Pokemon Center: a visitor gives you Tentacool.";
+    if (!strcmp(loc, "Mt. Mortar")) return "Lower cave: beat the Karate King and he gives you Tyrogue.";
+    if (!strcmp(loc, "Dragon's Den")) return "Shrine in the den: the elder gives you a Dratini after you answer his questions.";
+    return NULL;
+}
 /* type chart, generation IV: attacker, defender, 0 no effect / 1 not very effective / 2 super effective */
 static const signed char dxChart[][3] = {
     {0,5,1},{0,8,1},{0,7,0},
@@ -16637,6 +16659,7 @@ static void dxBuild(void) {
         for (int li = 0; li != NUM_MAPLOC; li++) {
             const MapLoc *L = &mapLoc[li];
             int any = 0;
+            const char *lastGn = NULL;
             for (int i = L->first; i != L->first + L->n; i++) {
                 const MapEnc *e = &mapEnc[i];
                 if (e->sp != dxSel) continue;
@@ -16653,6 +16676,11 @@ static void dxBuild(void) {
                 else snprintf(rt, sizeof rt, "Lv %d-%d %d%%", e->lo, e->hi, e->rate);
                 dxAdd(cText, 0, l, "%s", rt);
                 if (x[0]) { char y[60]; snprintf(y, sizeof y, "    %s", x); dxAdd(cDim, 0, y, NULL); }
+                if (e->method == 13 || e->method == 14) {
+                    const char *gn = dxGiftNote(dxSel, L->name, e->area);
+                    if (gn && gn != lastGn) dxWrap(cGC, gn, 50);
+                    lastGn = gn;
+                }
                 found++;
             }
         }

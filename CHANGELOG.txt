@@ -1,3 +1,6 @@
+2.0.3
+- Pokedex WHERE page: gift Pokemon now say who gives them to you and where (starters, Eevee, Egg gifts, Game Corner and Prize Corner prizes, fossils, Shuckle, Tyrogue, Dratini and more).
+
 2.0.2
 - make release now pushes your commits to GitHub before creating the release.
 
