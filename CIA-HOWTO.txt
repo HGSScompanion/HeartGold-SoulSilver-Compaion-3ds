@@ -1,4 +1,4 @@
-PokewalkerDex - building a CIA (installable HOME menu icon)
+HGSSCompanion - building a CIA (installable HOME menu icon)
 
 Files in this folder (already in your project folder): app.rsf, banner.png, audio.wav
 
@@ -12,9 +12,9 @@ Files in this folder (already in your project folder): app.rsf, banner.png, audi
 
 2. Build:
        make cia
-   This builds the app as usual, then creates PokewalkerDex.cia in the project folder.
+   This builds the app as usual, then creates HGSSCompanion.cia in the project folder.
 
-3. Install: copy PokewalkerDex.cia to the SD card and install it with FBI
+3. Install: copy HGSSCompanion.cia to the SD card and install it with FBI
    (Install and delete CIA / Install CIA). The app then has an icon on the HOME menu.
 
 Notes

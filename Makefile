@@ -31,7 +31,7 @@ include $(DEVKITARM)/3ds_rules
 #     - icon.png
 #     - <libctru folder>/default_icon.png
 #---------------------------------------------------------------------------------
-TARGET		:=	PokewalkerDex
+TARGET		:=	HGSSCompanion
 APP_TITLE	:=	HeartGold and SoulSilver Companion
 APP_DESCRIPTION	:=	Pokewalker, save info, map and music for HGSS
 APP_AUTHOR	:=	HGSScompanion
@@ -164,7 +164,7 @@ endif
 .PHONY: all clean cia
 
 #---------------------------------------------------------------------------------
-# make cia : builds PokewalkerDex.cia (needs makerom and bannertool, see CIA-HOWTO.txt)
+# make cia : builds HGSSCompanion.cia (needs makerom and bannertool, see CIA-HOWTO.txt)
 #---------------------------------------------------------------------------------
 # version comes from source/version.h (VERSION_MAJOR/MINOR/MICRO are read from there)
 VERSION_MAJOR := $(shell sed -n 's/.*APP_VER_MAJOR[[:space:]]*\([0-9]*\).*/\1/p' $(CURDIR)/source/version.h)

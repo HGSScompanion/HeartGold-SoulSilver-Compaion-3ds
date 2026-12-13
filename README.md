@@ -13,7 +13,7 @@ A Nintendo 3DS homebrew app (devkitPro, libctru, citro2d) that works alongside P
 
 Install devkitPro with the 3DS toolchain (and tex3ds, bannertool, makerom for a CIA), then:
 
-    make          # PokewalkerDex.3dsx
+    make          # HGSSCompanion.3dsx
     make cia      # installable CIA
 
 ## Game assets are not in this repository
