@@ -503,6 +503,11 @@ static int infoOpen = 0;                              /* game save info page */
 static void drawInfoTop(void), drawInfoBottom(void), infoInput(u32 down, u32 rep), infoBuild(void);
 static int homeOpen = 0, homeRow = 0, menuHome = 0;   /* HOME hub (START), and "menu was opened from HOME" */
 static void drawHomeTop(void), drawHomeBottom(void), homeInput(u32 down, u32 rep);
+static int dxOpen = 0;                                /* standalone Pokedex */
+static void drawDexTop(void), drawDexBottom(void), dexInput(u32 down, u32 rep);
+static int evRet = 0, evDet = 0, evDetLine = -1;
+static void drawEvDetail(void);
+static void showMapTag(const char *tag, const char *where, int ret);   /* ret 1: back to the event pages, 2: back to Game save info */                     /* evRet: the map was opened from an event page; evDet: the event detail screen is showing */
 static int toolOpen = 0;                              /* companion tools */
 static void drawToolTop(void), drawToolBottom(void), toolInput(u32 down, u32 rep), toolCloseScreen(void);
 static int musOpen = 0;                               /* music explorer */
@@ -2671,6 +2676,7 @@ static void drawBottom(void) {
     if (toolOpen) { drawToolBottom(); return; }
     if (musOpen) { drawMusBottom(); return; }
     if (infoOpen) { drawInfoBottom(); return; }
+    if (dxOpen) { drawDexBottom(); return; }
     if (filtOpen) { drawBottomFilt(); return; }
     if (logOpen) { drawBottomLog(); return; }
     if (menuOpen) { drawBottomMenu(); return; }
@@ -4111,17 +4117,23 @@ static int pk4Decode(const unsigned char *p, int party, Mon *m) {
 }
 
 /* --- rows shown on the top screen --- */
-typedef struct { char l[64]; char r[32]; u32 col; int hdr, sp, shiny, mon, ic, wp; } IRow;
+typedef struct { char l[64]; char r[32]; u32 col; int hdr, sp, shiny, mon, ic, wp, sx; } IRow;   /* sx: Story entry number + 1 */
 #define MAX_IROWS 560
 static IRow ir[MAX_IROWS];
 static int nIr = 0;
 static int boxSearch = 0, boxFilter = 0, boxLetter = 0;   /* BOXES: search all boxes (Y), filter (X), letter (</>) */
+static int extRet = 0, pwRet = 0;   /* extRet: Filters / Settings were opened from Game save tools; pwRet: the Pokewalker pages were opened from Game save tools */
+static int infoMenu = 0, infoMenuRow = 0, dxFromSave = 0;   /* infoMenu: the section menu is showing; dxFromSave: Pokedex opened from the save dex */
+static void dxOpenAt(int sp), dxOpenSave(void);
 static int infoSec = 0, infoScr = 0, infoCur = 0, infoBox = 0, infoDexMode = 0, infoDetail = 0;
+static int hofSel = 0;   /* Hall of Fame entry on show (0 = latest) */
 static int rowWp = 0, infoWp = 0;   /* rowWp: box wallpaper (1-24) for the next row; infoWp: wallpaper being shown */
+static int rowSx = 0, storyDet = 0, storyHide = 0;   /* storyDet: Story entry on show (number + 1); storyHide: hide finished rows */
 static int rowSp = 0, rowShiny = 0, rowMon = 0, rowIc = 0;       /* picked up (and cleared) by the next addRow */
-#define INFO_SECS 8
+#define INFO_SECS 11
+#define INFO_ROWS 10   /* menu rows: the sections, then Filters and music, Settings and backup */
 #define MON_WALKER 0x200
-static const char *const infoSecName[INFO_SECS] = { "TRAINER", "POKEDEX", "PARTY", "BOXES", "BAG", "POKEWALKER", "STORY", "RECORDS" };
+static const char *const infoSecName[11] = { "TRAINER", "POKEDEX", "PARTY", "BOXES", "BAG", "POKEWALKER", "STORY", "RECORDS", "FILTERS AND MUSIC", "SETTINGS AND BACKUP", "HALL OF FAME" };
 
 static void addRow(u32 col, int hdr, const char *l, const char *fmt, ...) {
     if (nIr >= MAX_IROWS) return;
@@ -4134,10 +4146,12 @@ static void addRow(u32 col, int hdr, const char *l, const char *fmt, ...) {
         vsnprintf(r->r, sizeof(r->r), fmt, ap);
         va_end(ap);
     }
-    r->col = col; r->hdr = hdr; r->sp = rowSp; r->shiny = rowShiny; r->mon = rowMon; r->ic = rowIc; r->wp = rowWp;
-    rowSp = rowShiny = rowMon = rowIc = rowWp = 0;
+    r->col = col; r->hdr = hdr; r->sp = rowSp; r->shiny = rowShiny; r->mon = rowMon; r->ic = rowIc; r->wp = rowWp; r->sx = rowSx;
+    rowSp = rowShiny = rowMon = rowIc = rowWp = rowSx = 0;
 }
 
+static const int infoOrd[INFO_ROWS] = { 6, 0, 1, 2, 3, 4, 5, 10, 7, 8 };
+static int infoPos(int sec) { for (int i = 0; i != INFO_ROWS; i++) if (infoOrd[i] == sec) return i; return 0; }
 static int infoPitch(void) { return (infoSec >= 1) ? 20 : 15; }
 static int infoPage(void)  { return 210 / infoPitch(); }
 
@@ -4396,7 +4410,12 @@ static void buildWalker(void) {
     const unsigned char *g = svGen;
     char buf[40], l[64], nm[48];
     Mon m;
-    addRow(cGold, 1, "ON THE POKEWALKER", "(A: details)");
+    static const char *const tn[6] = { "Courses", "Items", "Pokemon", "Wishes", "Planner", "Next courses" };
+    static const char *const td[6] = { "wild Pokemon per course", "items per course", "Pokemon you have and need", "your wish list", "watts and step planner", "what to unlock next" };
+    addRow(cGold, 1, "POKEWALKER TRACKER", "(A: open)");
+    for (int t = 0; t != 6; t++) { rowSx = -(t + 1); addRow(cText, 0, tn[t], "%s", td[t]); }
+    if (!g) { addRow(cDim, 0, "Load a game save to see the current stroll.", NULL); return; }
+    addRow(cGold, 1, "CURRENT STROLL", "(A: details)");
     if (g[HG_WSTATUS] == 2 && monFromCode(MON_WALKER, &m)) {
         monName(&m, nm, sizeof(nm));
         snprintf(l, sizeof(l), "%s%s", m.shiny ? "* " : "", nm);
@@ -4883,27 +4902,281 @@ static void storyNext(char *a, size_t na, char *b, size_t nb) {
 
 static const unsigned char *g_roam(int i) { return svGen + 0x68B4 + 0x14 * i; }
 
+typedef struct { char k; const char *n; const char *w; int c; const char *rq; const char *ht; const char *mp; } StoryEnt;
+static const StoryEnt storyList[] = {
+    { 'S', "GETTING STARTED", "", 1, "", "", "" },
+    { 'F', "Chose your starter Pokemon", "Elm Lab", 106, "", "Professor Elm offers Chikorita, Cyndaquil or|Totodile. Only one per save.", "New Bark Town" },
+    { 'F', "Got the Pokedex", "Elm Lab", 107, "Pick a starter first.", "Elm gives it after the first errand.", "Cherrygrove City" },
+    { 'F', "Got the PokeGear from Mom", "New Bark Town", 156, "", "Mom hands it over at home. The woman by Oak's|lab blocks the exit until then.", "New Bark Town" },
+    { 'F', "Got the Apricorn Box", "Route 30", 109, "Reach Route 30.", "A man in the house on Route 30 gives it to you.", "Route 29" },
+    { 'F', "Egg from Elm's assistant (Togepi)", "Violet City", 112, "Beat Falkner.", "Elm's assistant waits in the Violet Poke Mart and gives you the Egg.", "New Bark Town" },
+    { 'F', "Got the Old Rod", "Route 32", 117, "Reach Route 32.", "The fisherman in the Route 32 Pokemon Center gives it.", "Violet City" },
+    { 'S', "VIOLET CITY AND SPROUT TOWER", "", 1, "", "", "" },
+    { 'J', "Zephyr Badge (Falkner)", "Violet City", 0, "Pass through Sprout Tower.", "Falkner uses Flying types. Rock Smash badge.", "Violet City|Violet Gym" },
+    { 'F', "TM51 Roost from Falkner", "Violet City", 115, "Beat Falkner.", "Given with the badge.", "Violet City" },
+    { 'F', "Traded Bellsprout for Onix", "Violet City", 113, "Own a Bellsprout.", "Trade in the Violet City house near the Gym.", "Violet City" },
+    { 'F', "TM05 Roar (Route 32 man)", "Route 32", 110, "", "", "" },
+    { 'S', "AZALEA TOWN AND ILEX FOREST", "", 1, "", "", "" },
+    { 'F', "Beat the Rockets in Slowpoke Well", "Slowpoke Well", 123, "Reach Azalea Town.", "Beat Proton at the bottom. Kurt is freed.", "Slowpoke Well" },
+    { 'F', "King's Rock from the Slowpoke Well man", "Slowpoke Well", 122, "", "", "" },
+    { 'F', "HM01 Cut", "", 128, "Beat Bugsy and enter Ilex Forest.", "Find the charcoal maker's two Farfetch'd in Ilex Forest; he gives it.", "Ilex Forest" },
+    { 'F', "Charcoal from the Azalea man", "Azalea Town", 129, "", "", "" },
+    { 'J', "Hive Badge (Bugsy)", "Azalea Town", 1, "Clear Slowpoke Well.", "Bugsy uses Bug types. Cut badge.", "Azalea Town|Azalea Gym" },
+    { 'F', "TM89 U-turn from Bugsy", "Azalea Town", 127, "", "", "" },
+    { 'F', "TM12 Taunt from the Ilex Gate woman", "Ilex Forest Gate", 131, "", "", "" },
+    { 'S', "GOLDENROD CITY AND ROUTE 35 TO 37", "", 1, "", "", "" },
+    { 'J', "Plain Badge (Whitney)", "Goldenrod City", 2, "Cut through Ilex Forest.", "Whitney's Miltank hits hard with Rollout.", "Goldenrod City|Goldenrod Gym" },
+    { 'F', "TM45 Attract from Whitney", "Goldenrod City", 133, "Beat Whitney.", "Given with the badge.", "Goldenrod City" },
+    { 'F', "Got the Radio Card", "Goldenrod Radio Tower", 138, "Reach Goldenrod City.", "Answer the Radio Tower quiz on 1F.", "Goldenrod City|Goldenrod Radio Tower 1" },
+    { 'F', "TM11 Sunny Day from the Radio Tower woman", "Radio Tower", 143, "", "", "" },
+    { 'F', "Traded Drowzee for Machop", "Goldenrod City", 141, "", "", "" },
+    { 'F', "BrightPowder from Mary", "", 145, "", "", "" },
+    { 'F', "Eevee from Bill", "Goldenrod City", 149, "Reach Goldenrod City.", "Follow Bill back to his house.", "Goldenrod City|Goldenrod Bills House" },
+    { 'F', "Dowsing Machine", "", 163, "", "", "" },
+    { 'F', "Got a Magnet from Sunny", "Route 37", 165, "", "", "" },
+    { 'S', "ECRUTEAK AND THE TOWERS", "", 1, "", "", "" },
+    { 'F', "HM03 Surf", "", 162, "Reach Ecruteak City.", "Beat the Rocket Grunt at the Dance Theater; a bystander gives it.", "Ecruteak City" },
+    { 'J', "Fog Badge (Morty)", "Ecruteak City", 3, "Pass the Burned Tower and Sudowoodo.", "Morty uses Ghost types. Surf badge.", "Ecruteak City|Ecruteak Gym" },
+    { 'F', "TM30 Shadow Ball from Morty", "Ecruteak City", 166, "Beat Morty.", "Given with the badge.", "Ecruteak City" },
+    { 'S', "OLIVINE, CIANWOOD AND ROUTE 38 TO 42", "", 1, "", "", "" },
+    { 'F', "TM83 Natural Gift from the MooMoo Farm woman", "MooMoo Farm", 171, "", "", "" },
+    { 'F', "Hard Stone from Arthur", "Route 36", 177, "", "", "" },
+    { 'F', "Traded Krabby for Voltorb", "Olivine City", 190, "", "", "" },
+    { 'F', "Got the Good Rod", "Olivine City", 189, "Reach Olivine City.", "The man in the green-roofed house gives it.", "Olivine City" },
+    { 'F', "Borrowed a Shuckle", "Cianwood City", 191, "", "", "" },
+    { 'F', "Returned (or kept) the loaned Shuckle", "", 193, "", "", "" },
+    { 'F', "Got the SecretPotion", "Cianwood City", 185, "Reach Cianwood City.", "Given to heal Amphy in the Lighthouse.", "Cianwood City|Cianwood Pharmacy" },
+    { 'F', "HM02 Fly", "", 187, "Beat Chuck.", "Chuck's wife meets you outside the Gym.", "Cianwood City" },
+    { 'J', "Storm Badge (Chuck)", "Cianwood City", 4, "Reach Cianwood City.", "Chuck uses Fighting types. Fly badge.", "Cianwood City|Cianwood Gym" },
+    { 'F', "TM01 Focus Punch from Chuck", "Cianwood City", 186, "", "", "" },
+    { 'J', "Mineral Badge (Jasmine)", "Olivine City", 5, "Heal Amphy with the SecretPotion.", "Jasmine is back in the Olivine Gym. Steel types.", "Olivine City|Olivine Gym" },
+    { 'F', "TM23 Iron Tail from Jasmine", "Olivine City", 194, "", "", "" },
+    { 'S', "TEAM ROCKET AT GOLDENROD AND MAHOGANY", "", 1, "", "", "" },
+    { 'F', "Beat the Rockets in the Radio Tower", "Goldenrod Radio Tower", 198, "Beat Pryce, then return to Goldenrod.", "Fight your way up the Radio Tower.", "Goldenrod City|Goldenrod Radio Tower 5" },
+    { 'F', "TM10 Hidden Power (Lake of Rage man)", "Lake of Rage", 199, "", "", "" },
+    { 'F', "Red Gyarados caught or beaten", "Lake of Rage", 362, "Reach Lake of Rage.", "Red Gyarados: catch it for the Red Scale.", "Lake of Rage" },
+    { 'F', "Got the Red Scale", "Lake of Rage", 201, "", "", "" },
+    { 'F', "Exchanged the Red Scale (Lake of Rage)", "Mahogany Town", 108, "", "", "" },
+    { 'F', "Removed the first Electrode in the hideout", "Rocket Hideout", 203, "", "", "" },
+    { 'F', "Removed the second Electrode in the hideout", "Rocket Hideout", 204, "", "", "" },
+    { 'F', "Removed the third Electrode in the hideout", "Rocket Hideout", 205, "", "", "" },
+    { 'F', "Cleared the Rocket Hideout", "Mahogany Town", 202, "Beat the Rockets at Mahogany Town.", "Go through the Rocket Hideout under Mahogany.", "Team Rocket HQ" },
+    { 'F', "TM36 Sludge Bomb from the Route 43 guard", "Route 43", 206, "", "", "" },
+    { 'J', "Glacier Badge (Pryce)", "Mahogany Town", 6, "Clear the Rocket Hideout.", "Pryce uses Ice types. Whirlpool needs this badge.", "Blackthorn City" },
+    { 'F', "TM07 Hail from Pryce", "Mahogany Town", 210, "", "", "" },
+    { 'F', "Traded Dragonair for Dodrio", "Blackthorn City", 208, "", "", "" },
+    { 'S', "BLACKTHORN CITY AND THE DRAGON'S DEN", "", 1, "", "", "" },
+    { 'F', "Dratini from the Dragon's Den master", "Dragon's Den", 220, "Answer the quiz questions correctly.", "Gift in the Dragon's Den shrine. Once per save.", "Dragon's Den" },
+    { 'J', "Rising Badge (Clair)", "Blackthorn City", 7, "Pass the Dragon's Den quiz.", "Clair uses Dragon types.", "Blackthorn City|Blackthorn Gym" },
+    { 'F', "TM59 Dragon Pulse from Clair", "Blackthorn City", 218, "", "", "" },
+    { 'F', "BlackGlasses from the Dark Cave man", "Dark Cave", 223, "", "", "" },
+    { 'S', "RUINS OF ALPH AND THE LEGENDARY BIRDS OF JOHTO", "", 1, "", "", "" },
+    { 'F', "Solved the Kabuto puzzle", "Ruins of Alph", 2423, "Reach the Ruins of Alph.", "Slide the pieces to build the picture.", "Ruins of Alph" },
+    { 'F', "Solved the Aerodactyl puzzle", "Ruins of Alph", 2424, "Reach the Ruins of Alph.", "Slide the pieces to build the picture.", "Ruins of Alph" },
+    { 'F', "Solved the Omanyte puzzle", "Ruins of Alph", 2425, "Reach the Ruins of Alph.", "Slide the pieces to build the picture.", "Ruins of Alph" },
+    { 'F', "Solved the Ho-Oh puzzle", "Ruins of Alph", 2426, "Reach the Ruins of Alph.", "Slide the pieces to build the picture.", "Ruins of Alph" },
+    { 'F', "Opened the Escape Rope secret room", "Ruins of Alph", 539, "", "", "" },
+    { 'F', "Opened the Flash secret room", "Ruins of Alph", 541, "", "", "" },
+    { 'F', "Opened the Water Stone secret room", "Ruins of Alph", 543, "", "", "" },
+    { 'F', "Opened the Ho-Oh secret room", "Ruins of Alph", 545, "", "", "" },
+    { 'F', "Caught or beaten Sudowoodo", "Route 36", 361, "Reach Route 36.", "Use the SquirtBottle on the tree.", "Route 36" },
+    { 'F', "Caught or beaten Snorlax", "Route 11", 371, "Reach Route 11 in Kanto.", "Play the PokeFlute channel on the PokeGear radio next to it.", "Route 11" },
+    { 'F', "Tyrogue from the Karate King", "Mt. Mortar", 268, "Beat the Karate King in Mt. Mortar.", "Bring fewer than six Pokemon.", "Mt. Mortar" },
+    { 'F', "TM37 Sandstorm from the Route 27 woman", "Route 27", 233, "", "", "" },
+    { 'F', "Picked up HM07 Waterfall", "Ice Path", 1111, "Get through Route 44 to Ice Path.", "Item ball on Ice Path 1F, on the way to Blackthorn City.", "Ice Path" },
+    { 'F', "Picked up TM18 Rain Dance", "Slowpoke Well", 1076, "Beat the Rockets in Slowpoke Well.", "Item ball on the lower floor, reached by Surfing.", "Slowpoke Well" },
+    { 'S', "INDIGO PLATEAU", "", 1, "", "", "" },
+    { 'F', "Beat Will", "Indigo Plateau", 228, "Win all eight Johto badges.", "Elite Four: Will (Psychic).", "Victory Road" },
+    { 'F', "Beat Koga", "Indigo Plateau", 229, "Beat Will.", "Elite Four: Koga (Poison).", "Victory Road" },
+    { 'F', "Beat Bruno", "Indigo Plateau", 230, "Beat Koga.", "Elite Four: Bruno (Fighting).", "Victory Road" },
+    { 'F', "Beat Karen", "Indigo Plateau", 231, "Beat Bruno.", "Elite Four: Karen (Dark).", "Victory Road" },
+    { 'C', "Beat Lance and became Champion", "Indigo Plateau", 0, "Beat all four.", "Champion Lance uses Dragon types.", "Victory Road" },
+    { 'F', "Game cleared (credits)", "", 2404, "", "", "" },
+    { 'S', "AFTER THE CREDITS", "", 2, "", "", "" },
+    { 'F', "Everstone from Elm", "New Bark Town", 282, "", "", "" },
+    { 'F', "Got the S.S. Ticket from Elm", "New Bark Town", 242, "Enter the Hall of Fame.", "Elm gives it back at his lab.", "New Bark Town" },
+    { 'F', "Got the Expansion Card (Radio)", "Lavender Town", 287, "Reach Lavender Town.", "The Radio Station director gives it.", "" },
+    { 'F', "S.S. Aqua docked", "Olivine City", 235, "", "", "" },
+    { 'F', "Mystic Water from the Cherrygrove man", "Cherrygrove City", 243, "", "", "" },
+    { 'F', "PP Max from the Vermilion man", "Vermilion City", 247, "", "", "" },
+    { 'F', "Rare Candy from the Fan Club chairman", "Vermilion City", 248, "", "", "" },
+    { 'F', "Got all four Frontier Prints", "", 253, "", "", "" },
+    { 'F', "Quick Claw from the National Park woman", "National Park", 270, "", "", "" },
+    { 'S', "KANTO (EAST) AND THE POWER PLANT", "", 2, "", "", "" },
+    { 'K', "Thunder Badge (Lt. Surge)", "Vermilion City", 2, "Reach Vermilion City by S.S. Aqua.", "Surge uses Electric types.", "Vermilion City|Vermilion Gym" },
+    { 'F', "TM34 Shock Wave from Lt. Surge", "Vermilion City", 385, "", "", "" },
+    { 'F', "Restored the Power Plant's power", "Kanto Power Plant", 280, "Talk to Kanto Power Plant manager.", "Use the Machine Part from Cerulean.", "Kanto Power Plant" },
+    { 'F', "Traded Dugtrio for Magneton", "Kanto Power Plant", 289, "", "", "" },
+    { 'K', "Marsh Badge (Sabrina)", "Saffron City", 5, "Pass through Saffron City.", "Sabrina uses Psychic types.", "Saffron City|Saffron Gym" },
+    { 'F', "TM48 Skill Swap from Sabrina", "Saffron City", 386, "", "", "" },
+    { 'K', "Cascade Badge (Misty)", "Cerulean City", 1, "Reach Cerulean City.", "Misty uses Water types.", "Cerulean City" },
+    { 'F', "TM03 Water Pulse from Misty", "Cerulean City", 384, "", "", "" },
+    { 'K', "Boulder Badge (Brock)", "Pewter City", 0, "Reach Pewter City.", "Brock uses Rock types.", "Pewter City" },
+    { 'F', "TM80 Rock Slide from Brock", "Pewter City", 383, "", "", "" },
+    { 'F', "Traded Haunter for Xatu", "Pewter City", 307, "", "", "" },
+    { 'F', "Upgrade from the Saffron guard", "Saffron City", 304, "", "", "" },
+    { 'F', "TM29 Psychic from Mr. Psychic", "Saffron City", 303, "", "", "" },
+    { 'F', "Cleanse Tag from the Route 5 grandma", "Route 5", 305, "", "", "" },
+    { 'F', "Nugget from the Route 2 man", "Route 2", 308, "", "", "" },
+    { 'F', "Sacred Ash from the Route 2 lab aide", "Route 2", 309, "", "", "" },
+    { 'F', "TM47 Steel Wing from the Route 28 celebrity", "Route 28", 311, "", "", "" },
+    { 'S', "KANTO (WEST) AND THE BADGES", "", 2, "", "", "" },
+    { 'F', "West Kanto unlocked", "", 300, "Restore the Power Plant.", "Opens Lavender Town, Celadon and Fuchsia.", "Kanto Power Plant" },
+    { 'K', "Rainbow Badge (Erika)", "Celadon City", 3, "Reach Celadon City.", "Erika uses Grass types.", "Celadon City|Celadon Gym" },
+    { 'F', "TM19 Giga Drain from Erika", "Celadon City", 292, "", "", "" },
+    { 'K', "Soul Badge (Janine)", "Fuchsia City", 4, "Reach Fuchsia City.", "Janine uses Poison types.", "Fuchsia City" },
+    { 'F', "TM84 Poison Jab from Janine", "Fuchsia City", 301, "", "", "" },
+    { 'K', "Volcano Badge (Blaine)", "Cinnabar Island", 6, "Reach Cinnabar Island.", "Blaine uses Fire types.", "Cinnabar Island" },
+    { 'F', "TM50 Overheat from Blaine", "Cinnabar Island", 381, "", "", "" },
+    { 'K', "Earth Badge (Blue)", "Viridian City", 7, "Win all other Kanto badges.", "Blue uses a balanced team.", "Viridian City|Viridian Gym" },
+    { 'F', "TM92 Trick Room from Blue", "Viridian City", 382, "", "", "" },
+    { 'F', "TM85 Dream Eater from the Viridian man", "Viridian City", 302, "", "", "" },
+    { 'F', "Spell Tag from the Celadon man", "Celadon City", 344, "", "", "" },
+    { 'F', "Lucky Punch from the Route 14 woman", "Route 14", 348, "", "", "" },
+    { 'F', "Nugget from Ace Trainer Kevin", "", 290, "", "", "" },
+    { 'F', "Traded the Pikachu with Lt. Surge", "Vermilion City", 354, "", "", "" },
+    { 'F', "Traded Bonsly for Rhyhorn with Brock", "Diglett's Cave", 357, "", "", "" },
+    { 'F', "Jasmine's Steelix trade", "Olivine City", 358, "", "", "" },
+    { 'F', "Traded with Steven (Forretress / Beldum)", "", 359, "", "", "" },
+    { 'S', "POST-GAME: LEGENDARY POKEMON", "", 3, "", "", "" },
+    { 'F', "Caught Ho-Oh", "Bell Tower", 278, "HeartGold: Rainbow Wing.", "Bell Tower roof, HG only.", "Bell Tower" },
+    { 'F', "Caught Lugia", "Whirl Islands", 279, "SoulSilver: Silver Wing.", "Whirl Islands, SS only.", "Whirl Islands" },
+    { 'F', "Caught Suicune", "", 373, "Meet it at Ecruteak first.", "It runs from town to town.", "Roaming Johto" },
+    { 'F', "Caught Zapdos", "Kanto Power Plant", 330, "Reach Kanto.", "Near the Kanto Power Plant.", "Kanto Power Plant" },
+    { 'F', "Caught Articuno", "Seafoam Islands", 364, "Reach Kanto.", "Bottom of Seafoam Islands.", "Seafoam Islands" },
+    { 'F', "Caught Moltres", "Mt. Silver", 365, "Reach Kanto.", "Mt. Silver summit area.", "Mt. Silver" },
+    { 'F', "Caught Mewtwo", "Cerulean Cave", 363, "Beat Red.", "Deep in Cerulean Cave.", "Cerulean Cave" },
+    { 'F', "Caught Groudon", "Embedded Tower", 377, "", "", "" },
+    { 'F', "Caught Kyogre", "Embedded Tower", 378, "", "", "" },
+    { 'F', "Caught Rayquaza", "Embedded Tower", 379, "", "", "" },
+    { 'F', "Beat or escaped from Groudon / Kyogre", "Embedded Tower", 395, "", "", "" },
+    { 'F', "Hoenn starter from Steven", "", 375, "Reach the Embedded Tower.", "Steven Stone gives it to you.", "Embedded Tower" },
+    { 'S', "POST-GAME: MORE TO DO", "", 3, "", "", "" },
+    { 'F', "Mt. Silver unlocked (all 16 badges)", "Route 28", 299, "Win all 16 badges.", "Route 28 opens the way to Mt. Silver.", "Route 28" },
+    { 'N', "Beat Red at the top of Mt. Silver", "Mt. Silver", 0, "Win all 16 badges.", "Red waits at the top. Take strong Pokemon.", "Mt. Silver" },
+    { 'F', "Eggs from Primo: Mareep", "Pokeathlon Dome", 345, "Visit the Pokeathlon Dome.", "Primo gives each Egg once.", "Pokeathlon Dome" },
+    { 'F', "Eggs from Primo: Wooper", "Pokeathlon Dome", 346, "Visit the Pokeathlon Dome.", "Primo gives each Egg once.", "Pokeathlon Dome" },
+    { 'F', "Eggs from Primo: Slugma", "Pokeathlon Dome", 347, "Visit the Pokeathlon Dome.", "Primo gives each Egg once.", "Pokeathlon Dome" },
+    { 'F', "Saw the Johto Dex certificate", "New Bark Town", 323, "", "", "" },
+    { 'F', "Saw the National Dex certificate", "New Bark Town", 324, "", "", "" },
+    { 'F', "Oak acknowledged your Johto Dex", "", 2439, "", "", "" },
+    { 'F', "Oak acknowledged your National Dex", "", 2440, "", "", "" },
+    { 'F', "Met the Route 47 Embedded Tower hiker", "Route 47", 337, "", "", "" },
+    { 'F', "Won a Bug-Catching Contest", "National Park", 321, "", "", "" },
+    { 'F', "Lure Ball from the Route 32 Kurt fan", "Route 32", 372, "", "", "" },
+    { 'S', "POKEMON FROM THE STORY", "", 0, "", "", "" },
+    { 'D', "Have a starter Pokemon (any stage)", "Party or box", 0, "", "", "" },
+    { 'D', "Have a Togepi or its evolutions", "Elm's Egg", 1, "", "", "" },
+    { 'D', "Have an Eevee or its evolutions", "Bill", 2, "", "", "" },
+    { 'D', "Have a Tyrogue or its evolutions", "Mt. Mortar", 3, "", "", "" },
+    { 'D', "Have a Dratini or its evolutions", "Dragon's Den", 4, "", "", "" },
+    { 'D', "Have a Shuckle", "Cianwood City", 5, "", "", "" },
+    { 'D', "Have a fossil Pokemon", "Ruins of Alph", 6, "", "", "" },
+    { 'D', "Have an Unown", "Ruins of Alph", 7, "", "", "" },
+    { 'S', "ONE CHANCE PER SAVE", "", 0, "", "", "" },
+    { 'M', "Starter: only one of the three", "", 0, "", "", "" },
+    { 'M', "Eevee, Togepi Egg, Tyrogue: one each", "", 0, "", "", "" },
+    { 'M', "Dratini: the Dragon's Den master gives one", "", 0, "", "", "" },
+    { 'M', "Primo's Eggs: one of each, never again", "", 0, "", "", "" },
+    { 'M', "Legendaries: save before every encounter", "", 0, "", "", "" },
+    { 'S', "TOWNS VISITED (FLY POINTS)", "", 0, "", "", "" },
+    { 'F', "Visited New Bark Town", "", 2491, "", "", "" },
+    { 'F', "Visited Cherrygrove City", "", 2492, "", "", "" },
+    { 'F', "Visited Violet City", "", 2493, "", "", "" },
+    { 'F', "Visited Azalea Town", "", 2494, "", "", "" },
+    { 'F', "Visited Goldenrod City", "", 2495, "", "", "" },
+    { 'F', "Visited Ecruteak City", "", 2496, "", "", "" },
+    { 'F', "Visited Olivine City", "", 2497, "", "", "" },
+    { 'F', "Visited Cianwood City", "", 2498, "", "", "" },
+    { 'F', "Visited Mahogany Town", "", 2499, "", "", "" },
+    { 'F', "Visited Lake of Rage", "", 2500, "", "", "" },
+    { 'F', "Visited Blackthorn City", "", 2501, "", "", "" },
+    { 'F', "Visited Mt. Silver", "", 2502, "", "", "" },
+    { 'F', "Visited Pallet Town", "", 2480, "", "", "" },
+    { 'F', "Visited Viridian City", "", 2481, "", "", "" },
+    { 'F', "Visited Pewter City", "", 2482, "", "", "" },
+    { 'F', "Visited Cerulean City", "", 2483, "", "", "" },
+    { 'F', "Visited Lavender Town", "", 2484, "", "", "" },
+    { 'F', "Visited Vermilion City", "", 2485, "", "", "" },
+    { 'F', "Visited Celadon City", "", 2486, "", "", "" },
+    { 'F', "Visited Fuchsia City", "", 2487, "", "", "" },
+    { 'F', "Visited Cinnabar Island", "", 2488, "", "", "" },
+    { 'F', "Visited Indigo Plateau", "", 2489, "", "", "" },
+    { 'F', "Visited Saffron City", "", 2490, "", "", "" },
+    { 'F', "Visited Union Cave", "", 2507, "", "", "" },
+    { 'F', "Visited Safari Zone", "", 2510, "", "", "" },
+    { 'F', "Visited Battle Frontier", "", 2511, "", "", "" },
+    { 'F', "Visited Victory Road", "", 2513, "", "", "" },
+    { 'F', "Visited Pokeathlon Dome", "", 2515, "", "", "" },
+    { 'F', "Visited Mt. Moon", "", 2516, "", "", "" },
+    { 'F', "Visited Rock Tunnel", "", 2517, "", "", "" },
+};
+
+static int storyDone(const StoryEnt *e, int *known) {
+    *known = 1;
+    switch (e->k) {
+    case 'F': return evFlag(e->c);
+    case 'J': return (svGen[0x7E] >> e->c) & 1;
+    case 'K': return (svGen[0x83] >> e->c) & 1;
+    case 'C': return svGen[0x81] & 1;
+    case 'D': {
+        static const short grp[][12] = { {152,153,154,155,156,157,158,159,160,0}, {175,176,468,0}, {133,134,135,136,196,197,470,471,0}, {236,106,107,237,0},
+                                         {147,148,149,0}, {213,0}, {138,139,140,141,142,0}, {201,0} };
+        for (const short *p = grp[e->c]; *p; p++) if ((svGen[HG_DEX + 4 + ((*p - 1) >> 3)] >> ((*p - 1) & 7)) & 1) return 1;
+        return 0;
+    }
+    default: *known = 0; return 0;
+    }
+}
+
 static void buildStory(void) {
     char a[64], b[96];
     storyNext(a, sizeof(a), b, sizeof(b));
     addRow(cGold, 1, "SUGGESTED NEXT STEP", NULL);
     addRow(cText, 0, a, NULL);
     addRow(cDim, 0, b, NULL);
-    static const struct { const char *n; int f; } ms[] = {
-        { "Chose a starter", 0x6A }, { "Got the Pokedex", 0x6B }, { "Egg from Elm's assistant", 0x70 }, { "Pokegear", 0x9C },
-        { "HM01 Cut", 0x80 }, { "HM02 Fly", 0xBB }, { "HM03 Surf", 0xA2 }, { "HM08 Rock Climb", 0x185 },
-        { "Beat Azalea Rockets", 0x7B }, { "Beat Radio Tower Rockets", 0xC6 }, { "Rocket hideout cleared", 0xCA },
-        { "S.S. Ticket from Elm", 0xF2 }, { "Power restored", 0x118 }, { "West Kanto unlocked", 0x12C },
-        { "Red Gyarados caught", 0x16A }, { "Suicune caught", 0x175 }, { "Mt. Silver unlocked", 0x12B },
-        { "Beat Will", 0xE4 }, { "Beat Koga", 0xE5 }, { "Beat Bruno", 0xE6 }, { "Beat Karen", 0xE7 } };
-    int n = (int)(sizeof(ms) / sizeof(ms[0])), done = 0;
-    for (int i = 0; i != n; i++) done += evFlag(ms[i].f);
-    addRow(cGold, 1, "MILESTONES", "%d / %d", done, n);
+    addRow(cGold, 1, "GUIDES", NULL);
+    rowSx = -2001; addRow(cText, 0, "Full walkthrough", "A: open at your chapter");
+    rowSx = -2002; addRow(cText, 0, "Recommended next actions", "A: open");
+    int n = (int)(sizeof(storyList) / sizeof(storyList[0])), tot = 0, got = 0, rt[4] = {0}, rg[4] = {0}, reg = 0;
     for (int i = 0; i != n; i++) {
+        const StoryEnt *e = &storyList[i];
+        if (e->k == 'S') { reg = e->c; continue; }
+        int kn, d = storyDone(e, &kn);
+        if (!kn) continue;
+        tot++; got += d; rt[reg]++; rg[reg] += d;
+    }
+    static const char *const rn[4] = { "", "JOHTO", "KANTO", "POST-GAME" };
+    for (int r = 1; r != 4; r++) {
+        char bar[32];
+        int pct = rt[r] ? rg[r] * 100 / rt[r] : 0, f = pct / 10;
+        for (int j = 0; j != 10; j++) bar[j] = j < f ? '#' : '-';
+        bar[10] = 0;
+        char l[48];
+        snprintf(l, sizeof l, "%s  %d / %d", rn[r], rg[r], rt[r]);
+        addRow(pct == 100 ? cGC : cText, 0, l, "[%s] %d%%", bar, pct);
+    }
+    addRow(cGold, 1, storyHide ? "ALL EVENTS (Y: show finished)" : "ALL EVENTS (Y: hide finished)", "%d / %d", got, tot);
+    for (int i = 0; i != n; i++) {
+        const StoryEnt *e = &storyList[i];
+        if (e->k == 'S') {
+            int st = 0, sd = 0;
+            for (int j = i + 1; j != n && storyList[j].k != 'S'; j++) {
+                int kn, d = storyDone(&storyList[j], &kn);
+                if (!kn) continue;
+                st++; sd += d;
+            }
+            if (st) addRow(cGold, 1, e->n, "%d / %d", sd, st);
+            else addRow(cGold, 1, e->n, NULL);
+            continue;
+        }
+        int kn, d = storyDone(e, &kn);
+        if (storyHide && d) continue;
         char l[64];
-        int on = evFlag(ms[i].f);
-        snprintf(l, sizeof(l), "%s %s", on ? "[x]" : "[ ]", ms[i].n);
-        addRow(on ? cGC : cDim, 0, l, NULL);
+        if (e->k == 'M') { snprintf(l, sizeof(l), "- %s", e->n); addRow(cDim, 0, l, NULL); continue; }
+        snprintf(l, sizeof(l), "%s %s", !kn ? "[?]" : d ? "[x]" : "[ ]", e->n);
+        rowSx = i + 1;
+        addRow(!kn ? cDim : d ? cGC : cText, 0, l, "%s", kn ? e->w : "not in save");
     }
     addRow(cGold, 1, "ROAMING POKEMON", NULL);
     int roam = 0;
@@ -4954,13 +5227,53 @@ static void buildStory(void) {
             }
         }
     }
-    addRow(cDim, 0, "Guess from badges and a few event flags.", NULL);
+    addRow(cDim, 0, "Ticks come from the save file event flags.", NULL);
+    addRow(cDim, 0, "[?] = the game keeps no record of it.", NULL);
+}
+
+/* HALL OF FAME browser: one entry at a time (left/right), newest first */
+static void buildHof(void) {
+    if (!svHof) { addRow(cDim, 0, "Not read yet (read the cartridge again)", NULL); return; }
+    unsigned total = (unsigned)rd32(svHof + 0x2AAC), next = (unsigned)rd32(svHof + 0x2AA8);
+    int have = total > 30 ? 30 : (int)total;
+    if (!have || next >= 30) { addRow(cDim, 0, "Nobody has entered the Hall of Fame yet", NULL); return; }
+    if (hofSel >= have) hofSel = 0;
+    if (hofSel < 0) hofSel = have - 1;
+    const unsigned char *t = svHof + (((int)next + 29 - hofSel) % 30) * 0x16C;
+    char h[64];
+    snprintf(h, sizeof h, "ENTRY %d OF %d%s", hofSel + 1, have, hofSel == 0 ? "  (latest)" : "");
+    addRow(cGold, 1, h, "%04u-%02u-%02u", rd16(t + 0x168), t[0x16A], t[0x16B]);
+    addRow(cDim, 0, "Times entered", "%u", total);
+    for (int i = 0; i != 6; i++) {
+        const unsigned char *m = t + i * 60;
+        int sp = (int)rd16(m);
+        if (sp < 1 || sp > 493) continue;
+        char l[64], nick[24], ot[24];
+        g4text(m + 0xC, 11, nick, sizeof(nick));
+        g4text(m + 0x22, 8, ot, sizeof(ot));
+        const char *nm = dexNameOf(sp);
+        unsigned pid = rd32(m + 4), oid = rd32(m + 8);
+        int shiny = (((oid & 0xFFFF) ^ (oid >> 16) ^ (pid & 0xFFFF) ^ (pid >> 16)) < 8);
+        if (nick[0] && nm && strcasecmp(nick, nm) != 0) snprintf(l, sizeof l, "%s%s (%s)", shiny ? "* " : "", nick, nm);
+        else snprintf(l, sizeof l, "%s%s", shiny ? "* " : "", nm ? nm : "?");
+        rowSp = sp; rowShiny = shiny;
+        addRow(cText, 0, l, "Lv %d", m[2]);
+        char mv[64] = ""; int len = 0;
+        for (int j = 0; j != 4; j++) {
+            unsigned id = rd16(m + 0x32 + 2 * j);
+            if (id < 1 || id > 467) continue;
+            len += snprintf(mv + len, sizeof mv - (size_t)len, "%s%s", len ? ", " : "", moveNames[id]);
+        }
+        addRow(cDim, 0, mv[0] ? mv : "No moves recorded", NULL);
+        snprintf(l, sizeof l, "Trainer %s", ot[0] ? ot : "?");
+        addRow(cDim, 0, l, "ID %05u", oid & 0xFFFF);
+    }
 }
 
 static void infoBuild(void) {
     nIr = 0;
-    rowSp = rowShiny = rowMon = rowIc = rowWp = 0;
-    if (!svGen) return;
+    rowSp = rowShiny = rowMon = rowIc = rowWp = rowSx = 0;
+    if (!svGen && infoSec != 5) return;
     switch (infoSec) {
     case 0: buildTrainer(); break;
     case 1: buildDex(); break;
@@ -4969,6 +5282,7 @@ static void infoBuild(void) {
     case 4: buildBag(); break;
     case 5: buildWalker(); break;
     case 6: buildStory(); break;
+    case 10: buildHof(); break;
     default: buildRecords(); break;
     }
     int pg = infoPage();
@@ -5072,13 +5386,58 @@ static void drawWallpaper(int w) {
     TC(200, 226, 0.34f, cDim, "A or B: back");
 }
 
-static void drawInfoTop(void) {
-    if (infoWp) { drawWallpaper(infoWp - 1); return; }
-    if (infoDetail) { drawMonDetail(); return; }
+static void drawStoryDet(void) {
+    const StoryEnt *e = &storyList[storyDet - 1];
+    int kn, d = storyDone(e, &kn);
     C2D_TargetClear(topT, cBg);
     C2D_SceneBegin(topT); curScrW = 400;
     headerBar(25);
-    T(8, 1, 0.7f, cText, "SAVE: %s", infoSecName[infoSec]);
+    TF(8, 1, 0.55f, 384, cText, "%s", e->n);
+    float y = 30;
+    TF(8, y, 0.4f, 384, !kn ? cDim : d ? cGC : cGold, "%s", !kn ? "The save does not record this one." : d ? "[x] Done" : "[ ] Not done yet");
+    y += 18;
+    if (e->w[0]) { TF(8, y, 0.4f, 384, cCyan, "Where: %s", e->w); y += 18; }
+    const char *blocks[2] = { e->rq, e->ht };
+    static const char *const bn[2] = { "NEEDS FIRST", "HOW" };
+    for (int b = 0; b != 2; b++) {
+        if (!blocks[b][0]) continue;
+        C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 13, cDark);
+        TF(8, y, 0.36f, 384, cGold, "%s", bn[b]);
+        y += 14;
+        const char *p = blocks[b];
+        while (*p) {
+            char line[80];
+            size_t n = strcspn(p, "|");
+            if (n > 79) n = 79;
+            memcpy(line, p, n); line[n] = 0;
+            TF(12, y, 0.38f, 380, b ? cText : cRed, "%s", line);
+            y += 14;
+            p += n; if (*p == '|') p++;
+        }
+        y += 4;
+    }
+    if (!e->rq[0] && !e->ht[0]) TF(12, y, 0.38f, 380, cDim, "No notes for this one yet.");
+}
+static void drawInfoTop(void) {
+    if (infoWp) { drawWallpaper(infoWp - 1); return; }
+    if (infoDetail) { drawMonDetail(); return; }
+    if (storyDet) { drawStoryDet(); return; }
+    C2D_TargetClear(topT, cBg);
+    C2D_SceneBegin(topT); curScrW = 400;
+    headerBar(25);
+    if (infoMenu) {
+        T(8, 1, 0.7f, cText, "GAME SAVE INFO");
+        if (svGen) {
+            char a[64], b[96];
+            storyNext(a, sizeof a, b, sizeof b);
+            T(12, 40, 0.45f, cGold, "SUGGESTED NEXT STEP");
+            TF(12, 64, 0.45f, 376, cText, "%s", a);
+            TF(12, 84, 0.4f, 376, cDim, "%s", b);
+            T(12, 130, 0.4f, cDim, "Pick a section on the lower screen.");
+            T(12, 148, 0.4f, cDim, "Data is from the last cartridge sync.");
+            return;
+        }
+    } else T(8, 1, 0.7f, cText, "SAVE: %s", infoSecName[infoSec]);
     if (!svGen) {
         T(12, 50, 0.5f, cText, "No save data yet.");
         T(12, 72, 0.42f, cDim, "Put a HeartGold / SoulSilver cartridge in the slot and");
@@ -5109,17 +5468,18 @@ static void drawInfoTop(void) {
 static void drawInfoBottom(void) {
     C2D_DrawRectSolid(0, 0, Z_PANEL, 320, 24, cRed);
     TC(160, 3, 0.5f, cText, "GAME SAVE INFO");
-    for (int i = 0; i != INFO_SECS; i++) {
-        float y = 28.0f + (float)i * 19;
-        C2D_DrawRectSolid(2, y, Z_ROW, 316, 17, i == infoSec ? cSel : cPanel);
-        TC(160, y + 1, 0.46f, i == infoSec ? cText : cDim, "%s", infoSecName[i]);
+    for (int i = 0; i != INFO_ROWS; i++) {
+        float y = 27.0f + (float)i * 16;
+        int on = infoMenu ? i == infoMenuRow : infoOrd[i] == infoSec;
+        C2D_DrawRectSolid(2, y, Z_ROW, 316, 15, on ? (infoMenu ? cCursor : cSel) : cPanel);
+        TC(160, y, 0.42f, on ? cText : cDim, "%s", infoSecName[infoOrd[i]]);
     }
-    static const char *const hint[INFO_SECS] = { "up/down: scroll", "A: list filter   up/down: pick   </>: page",
+    static const char *const hint[INFO_SECS] = { "up/down: scroll", "A: Pokedex page  Y: filter  left/right: page",
                                                  "up/down: pick   A: details", "</>: box  A: details  Y: search all", "up/down: scroll   </>: page",
-                                                 "up/down: pick   A: details", "up/down: scroll", "up/down: scroll   </>: page" };
-    TF(6, 188, 0.36f, 308, cText, "%s", hint[infoSec]);
-    TF(6, 201, 0.36f, 308, cDim, "L/R or tap: section     B or START: back");
-    TF(6, 214, 0.34f, 308, cDim, "* = shiny. Data is from the last cartridge sync.");
+                                                 "up/down: pick   A: open or details", "up/down  A: how  X: map  Y: hide done", "up/down: scroll   </>: page", "", "", "left/right: entry   up/down: scroll" };
+    TF(6, 205, 0.36f, 308, cText, "%s", infoMenu ? "up/down: pick   A: open" : storyDet ? "A or B: back   X: show on the map" : hint[infoSec]);
+    TF(6, 217, 0.36f, 308, cDim, infoMenu ? "tap or A: open     B or START: back" : "B: back to the sections     START: home");
+    TF(6, 228, 0.34f, 308, cDim, "* = shiny. Data is from the last cartridge sync.");
 }
 
 /* jump to the previous / next row that holds a Pokemon, and show it */
@@ -5132,6 +5492,37 @@ static void infoStepMon(int dir) {
     }
 }
 
+static unsigned char *gBin;
+static int toolSel, toolScr, toolRead;
+static int toolRet = 0;   /* the Companion tools were opened from the Story section */
+static void toolOpenScreen(int mode);
+static int toolLoad(void);
+static void toolItems(void);
+static void toolBuild(void);
+static int gFind(const char *name);
+static int storyChapter(void) {
+    int nj = 0, nk = 0;
+    for (int i = 0; i != 8; i++) { nj += (svGen[0x7E] >> i) & 1; nk += (svGen[0x83] >> i) & 1; }
+    if (svGen[0x81] & 1 || nk) { if (nk >= 8) return 15; if (nk >= 4) return 14; if (nk >= 1) return 13; return 12; }
+    static const char chap[9] = { 1, 3, 4, 5, 6, 6, 7, 9, 10 };
+    if (nj == 7 && !evFlag(198)) return 8;
+    if (nj >= 8 && evFlag(228)) return 11;
+    return chap[nj > 8 ? 8 : nj];
+}
+static void storyOpenGuide(int walk) {
+    infoOpen = 0; toolRet = 1;
+    toolOpenScreen(0);
+    if (!gBin) return;
+    int pg = -1;
+    if (walk) {
+        static const char *const nm[16] = { "", "1. New Bark, Cherrygrove", "2. Violet City, Falkner", "3. Azalea, Slowpoke Well", "4. Goldenrod, Whitney", "5. Ecruteak, Morty",
+            "6. Olivine, Cianwood", "7. Mahogany, Pryce", "8. Radio Tower, Ice Path", "9. Blackthorn, Clair", "10. Ho-Oh, Lugia, Elm", "11. Elite Four",
+            "12. Kanto: Vermilion", "13. Kanto: Saffron etc", "14. Kanto: last 4 gyms", "15. Mt. Silver, after" };
+        int ch = svGen ? storyChapter() : 1;
+        pg = gFind(nm[ch]);
+    } else pg = gFind("Recommended next actions");
+    if (pg >= 0) { toolSel = pg; toolRead = 1; toolScr = 0; toolBuild(); }
+}
 static void infoInput(u32 down, u32 rep) {
     if (infoWp) { if (down & (KEY_A | KEY_B)) infoWp = 0; return; }
     if (infoDetail) {
@@ -5141,15 +5532,27 @@ static void infoInput(u32 down, u32 rep) {
         infoBuild();
         return;
     }
-    int prevSec = infoSec;
-    if (down & KEY_R) infoSec = (infoSec + 1) % INFO_SECS;
-    if (down & KEY_L) infoSec = (infoSec + INFO_SECS - 1) % INFO_SECS;
-    if (down & KEY_TOUCH) {
-        touchPosition t;
-        hidTouchRead(&t);
-        if (t.py >= 28 && t.py < 28 + INFO_SECS * 19) infoSec = (t.py - 28) / 19;
+    if (storyDet) {
+        if (down & (KEY_A | KEY_B)) storyDet = 0;
+        else if (down & KEY_X) { const StoryEnt *e = &storyList[storyDet - 1]; showMapTag(e->mp, e->w, 2); storyDet = 0; }
+        return;
     }
-    if (infoSec != prevSec) { infoScr = 0; infoCur = 0; }
+    if (infoMenu) {
+        int go = 0;
+        if (rep & KEY_DOWN) infoMenuRow = (infoMenuRow + 1) % INFO_ROWS;
+        if (rep & KEY_UP) infoMenuRow = (infoMenuRow + INFO_ROWS - 1) % INFO_ROWS;
+        if (down & KEY_A) go = 1;
+        if (down & KEY_TOUCH) {
+            touchPosition t;
+            hidTouchRead(&t);
+            if (t.py >= 27 && t.py < 27 + INFO_ROWS * 16) { infoMenuRow = (t.py - 27) / 16; go = 1; }
+        }
+        if (go && infoOrd[infoMenuRow] == 8) { infoOpen = 0; filtOpen = 1; filtRow = 0; extRet = 1; }
+        else if (go && infoOrd[infoMenuRow] == 1 && svGen) { infoOpen = 0; dxOpenSave(); }
+        else if (go) { infoSec = infoOrd[infoMenuRow]; infoMenu = 0; infoScr = 0; infoCur = 0; hofSel = 0; infoBuild(); }
+        if (down & KEY_B) { infoOpen = 0; homeOpen = 1; }
+        return;
+    }
     if (rep & KEY_DOWN) infoCur++;
     if (rep & KEY_UP)   infoCur--;
     if (infoSec == 3 && boxSearch) {
@@ -5159,6 +5562,9 @@ static void infoInput(u32 down, u32 rep) {
         else if (rep & KEY_LEFT) infoCur -= infoPage();
         if (down & KEY_X) { boxFilter = (boxFilter + 1) % 5; infoScr = infoCur = 0; }
         if (down & KEY_Y) { boxSearch = 0; infoScr = infoCur = 0; }
+    } else if (infoSec == 10) {
+        if (rep & (KEY_RIGHT | KEY_R)) { hofSel++; infoScr = infoCur = 0; }
+        if (rep & (KEY_LEFT | KEY_L)) { hofSel--; infoScr = infoCur = 0; }
     } else if (infoSec == 3) {
         if (down & KEY_Y) { boxSearch = 1; infoScr = infoCur = 0; }
         if (rep & KEY_RIGHT) { infoBox = (infoBox + 1) % 18; infoScr = infoCur = 0; }
@@ -5167,12 +5573,28 @@ static void infoInput(u32 down, u32 rep) {
         if (rep & KEY_RIGHT) infoCur += infoPage();
         if (rep & KEY_LEFT)  infoCur -= infoPage();
     }
+    if (infoSec == 5 && (down & KEY_A) && infoCur >= 0 && infoCur < nIr && ir[infoCur].sx < 0) {
+        infoOpen = 0; homeOpen = 0; pwRet = 1; setTab(-ir[infoCur].sx - 1);
+        return;
+    }
+    if (infoSec == 6) {
+        if (down & KEY_Y) { storyHide = !storyHide; infoScr = infoCur = 0; }
+        if ((down & KEY_A) && infoCur >= 0 && infoCur < nIr && ir[infoCur].sx <= -2001) { storyOpenGuide(ir[infoCur].sx == -2001); return; }
+        if ((down & KEY_A) && infoCur >= 0 && infoCur < nIr && ir[infoCur].sx > 0) storyDet = ir[infoCur].sx;
+        if ((down & KEY_X) && infoCur >= 0 && infoCur < nIr && ir[infoCur].sx > 0) { const StoryEnt *e = &storyList[ir[infoCur].sx - 1]; showMapTag(e->mp, e->w, 2); }
+    }
+    if (infoSec == 1) {
+        int dsp = 0;
+        if (infoCur >= 0 && infoCur < nIr && ir[infoCur].l[0] == '#') sscanf(ir[infoCur].l + 1, "%d", &dsp);
+        if ((down & KEY_A) && dsp >= 1 && dsp <= 493) { dxFromSave = 1; infoOpen = 0; dxOpenAt(dsp); return; }
+        if (down & KEY_Y) { infoDexMode = (infoDexMode + 1) % 3; infoScr = infoCur = 0; }
+    }
     if (down & KEY_A) {
-        if (infoSec == 1) { infoDexMode = (infoDexMode + 1) % 3; infoScr = infoCur = 0; }
+        if (infoSec == 1) { }
         else if (infoCur >= 0 && infoCur < nIr && ir[infoCur].mon) infoDetail = ir[infoCur].mon;
         else if (infoCur >= 0 && infoCur < nIr && ir[infoCur].wp) infoWp = ir[infoCur].wp;
     }
-    if (down & KEY_B) { infoOpen = 0; homeOpen = 1; }
+    if (down & KEY_B) { infoMenu = 1; infoMenuRow = infoPos(infoSec); return; }
     if (infoCur < 0) infoCur = 0;
     infoBuild();
 }
@@ -14175,7 +14597,7 @@ static void detailInput(u32 down, u32 rep) {
         if (wTxt) { wTxt = 0; return; }
         if (wTeamOn) { wTeamOn = 0; return; }
         if (wBackVar >= 0) { worldVar = wBackVar; wSel = wBackSel; wBackVar = -1; wCenter = 1; worldSx = worldSy = 0; }
-        else mapDetail = 0;
+        else { mapDetail = 0; if (evRet) { mapOpen = 0; if (evRet == 2) infoOpen = 1; else toolOpen = 1; evRet = 0; } }
         return;
     }
     if (rep & KEY_DDOWN) wStep(1);
@@ -14376,7 +14798,7 @@ static void mapInput(u32 down, u32 rep) {
         if (best >= 0 && best == mapSel) detailEnter();
         else if (best >= 0) mapPick(best);
     }
-    if (down & KEY_B) { mapOpen = 0; homeOpen = 1; }
+    if (down & KEY_B) { mapOpen = 0; if (evRet == 2) infoOpen = 1; else if (evRet) toolOpen = 1; else homeOpen = 1; evRet = 0; }
     (void)prev;
     mapBuild();
 }
@@ -14413,7 +14835,7 @@ static void ledFlash(void) {
     unsigned char p[100];
     memset(p, 0, sizeof p);
     p[0] = 5; p[1] = 0x20; p[2] = 0xFF; p[3] = 0;
-    for (int i = 0; i != 6; i += 2) p[4 + 32 + i] = 0xFF;
+    for (int i = 0; i != 14; i++) p[4 + 32 + i] = 0xFF;   /* green stays on for the first 14 of the 32 steps (was 3 blips) */
     MCUHWC_SetInfoLedPattern((const void *)p);
 }
 static void syncCart(void) {
@@ -14562,7 +14984,11 @@ static void menuInput(u32 down, u32 rep) {
     if (menuRow >= menuScr + 9) menuScr = menuRow - 8;
     if (menuRow >= 10) { if (vdir) menuVol(menuRow, vdir); }
     else if (act) menuAct(menuRow);
-    if (down & KEY_B) { menuOpen = 0; if (menuHome) { menuHome = 0; homeOpen = 1; } }
+    if (down & KEY_B) {
+        menuOpen = 0;
+        if (extRet) { extRet = 0; menuHome = 0; infoOpen = 1; infoMenu = 1; }
+        else if (menuHome) { menuHome = 0; homeOpen = 1; }
+    }
 }
 
 /* handles all input while the filters page (START) is open */
@@ -14572,7 +14998,7 @@ static void filtAct(int r) {
     case 1: actLocked(); break;
     case 2: actDex(); break;
     case 3: actMusic(); break;
-    case 4: filtOpen = 0; infoOpen = 1; infoDetail = 0; infoWp = 0; infoCur = infoScr = 0; infoBuild(); break;
+    case 4: filtOpen = 0; infoOpen = 1; infoSec = 6; infoMenu = 1; infoMenuRow = 0; storyDet = 0; infoDetail = 0; infoWp = 0; infoCur = infoScr = 0; infoBuild(); break;
     case 5: filtOpen = 0; mapOpen = 1; mapBuild(); break;
     case 6: filtOpen = 0; menuOpen = 1; menuRow = 0; break;
     default: quitReq = 1; break;
@@ -14590,7 +15016,7 @@ static void filtInput(u32 down, u32 rep) {
         if (t.py >= 28 && t.py < 28 + FILT_ROWS * 20) { filtRow = (t.py - 28) / 20; act = 1; }
     }
     if (act) filtAct(filtRow);
-    if (down & KEY_B) { filtOpen = 0; homeOpen = 1; }
+    if (down & KEY_B) { filtOpen = 0; if (extRet) { extRet = 0; infoOpen = 1; infoMenu = 1; } else homeOpen = 1; }
 }
 
 /* ===================================================================
@@ -14935,7 +15361,7 @@ static void menuVol(int row, int dir) {
 #ifndef GUIDE_FILE
 #define GUIDE_FILE "romfs:/guide.bin"
 #endif
-typedef struct { const char *t; unsigned char st, dm; unsigned short flag, ck; } GLine;
+typedef struct { const char *t; unsigned char st, dm; unsigned short flag; unsigned ck, ck2; } GLine;   /* ck2: key of the same event on the Today page */
 #define GMAXL 6000
 static GLine gl[GMAXL];
 static int nGl = 0;
@@ -14981,14 +15407,13 @@ static void gPush(const char *t, int st, int dm, int flag) {
 /* ---- things you tick yourself on the Today page (reset every day) ---- */
 #define TODAY_CFG SAVE_DIR "/today.cfg"
 static int tdDay = -1, tdN = 0;
-static unsigned short tdKey[96];
+static unsigned tdKey[96];
 static int toolCur = -1;
 static int tdToday(void) { time_t t = time(NULL); struct tm *lt = localtime(&t); return lt ? (lt->tm_year - 100) * 400 + lt->tm_yday : 0; }
-static unsigned short tdHash(const char *s) {
+static unsigned tdHash(const char *s) {
     unsigned h = 5381;
     while (*s) h = h * 33 + (unsigned char)*s++;
-    h = (h ^ (h >> 16)) & 0xFFFF;
-    return (unsigned short)(h ? h : 1);
+    return h ? h : 1;
 }
 static void tdSave(void) {
     FILE *f = fopen(TODAY_CFG, "w");
@@ -15006,12 +15431,12 @@ static void tdLoad(void) {
     int d = -1;
     if (fscanf(f, "%d", &d) == 1 && d == today) {
         unsigned k;
-        while (tdN < 96 && fscanf(f, "%u", &k) == 1) tdKey[tdN++] = (unsigned short)k;
+        while (tdN < 96 && fscanf(f, "%u", &k) == 1) tdKey[tdN++] = k;
     }
     fclose(f);
 }
-static int tdHas(unsigned short k) { for (int i = 0; i != tdN; i++) if (tdKey[i] == k) return 1; return 0; }
-static void tdToggle(unsigned short k) {
+static int tdHas(unsigned k) { for (int i = 0; i != tdN; i++) if (tdKey[i] == k) return 1; return 0; }
+static void tdToggle(unsigned k) {
     tdLoad();
     for (int i = 0; i != tdN; i++) if (tdKey[i] == k) { tdKey[i] = tdKey[--tdN]; tdSave(); return; }
     if (tdN < 96) { tdKey[tdN++] = k; tdSave(); }
@@ -15019,7 +15444,7 @@ static void tdToggle(unsigned short k) {
 /* ---- This week page: ticks last until the week is over (week.cfg) ---- */
 #define WEEK_CFG SAVE_DIR "/week.cfg"
 static int twWeek = -1, twN = 0, gWeekPg = 0, gTickPg = 0;   /* gWeekPg: the page on screen is "This week"; gTickPg: it has tick boxes */
-static unsigned short twKey[160];
+static unsigned twKey[160];
 static void twSave(void) {
     FILE *f = fopen(WEEK_CFG, "w");
     if (!f) return;
@@ -15038,21 +15463,29 @@ static void twLoad(void) {
     int d = -1;
     if (fscanf(f, "%d", &d) == 1 && d == week) {
         unsigned k;
-        while (twN < 160 && fscanf(f, "%u", &k) == 1) twKey[twN++] = (unsigned short)k;
+        while (twN < 160 && fscanf(f, "%u", &k) == 1) twKey[twN++] = k;
     }
     fclose(f);
 }
-static int twHas(unsigned short k) { twLoad(); for (int i = 0; i != twN; i++) if (twKey[i] == k) return 1; return 0; }
-static void twToggle(unsigned short k) {
+static int twHas(unsigned k) { twLoad(); for (int i = 0; i != twN; i++) if (twKey[i] == k) return 1; return 0; }
+static void twToggle(unsigned k) {
     twLoad();
     for (int i = 0; i != twN; i++) if (twKey[i] == k) { twKey[i] = twKey[--twN]; twSave(); return; }
     if (twN < 160) { twKey[twN++] = k; twSave(); }
 }
-static void gTick(unsigned short k) { if (gWeekPg) twToggle(k); else tdToggle(k); }
+static void gTick(const GLine *l) { if (l->ck2) tdToggle(l->ck2); else if (gWeekPg) twToggle(l->ck); else tdToggle(l->ck); }
 /* a line is done when the save says so, flipped by every manual tick (so a wrong auto tick can be undone) */
+/* line flags: event flag + 1, or 0xF000 + Johto badge, 0xF100 + Kanto badge, 0xF200 champion */
+static int gFlagSet(unsigned f) {
+    if (!f || !svGen) return 0;
+    if (f >= 0xF200) return svGen[0x81] & 1;
+    if (f >= 0xF100) return (svGen[0x83] >> (f & 7)) & 1;
+    if (f >= 0xF000) return (svGen[0x7E] >> (f & 7)) & 1;
+    return evFlag((int)f - 1);
+}
 static int gDone(const GLine *l) {
-    int sv = l->flag && svGen && evFlag(l->flag - 1);
-    int man = gWeekPg ? twHas(l->ck) : tdHas(l->ck);
+    int sv = gFlagSet(l->flag);
+    int man = l->ck2 ? tdHas(l->ck2) : gWeekPg ? twHas(l->ck) : tdHas(l->ck);
     return sv ^ man;
 }
 /* adds text built at run time, broken into lines of at most 56 characters */
@@ -15079,7 +15512,9 @@ static const char *const gDayName[7] = { "Sunday", "Monday", "Tuesday", "Wednesd
 static void buildEvIv(void) {
     if (!svGen) { gAdd(2, -1, "Load your game save to check IVs and EVs."); return; }
     gAdd(1, -1, "EV AND IV CHECKER");
-    gAdd(2, -1, "Number in brackets = IV total. Stat order: HP Atk Def SpA SpD Spe.");
+    gAdd(2, -1, "Name colour shows how many IVs are 31. A gold IV is 31, a cyan EV is 252.");
+    gAdd(2, -1, "MAX at the end of a row: 510 EVs, that Pokemon cannot earn any more.");
+    gPush("\1", 14, 0x7F, 0);
     int n = 0, perfect = 0;
     for (int pass = 0; pass != 2; pass++) {
         gAdd(1, -1, pass ? "PC BOXES" : "PARTY");
@@ -15087,29 +15522,25 @@ static void buildEvIv(void) {
             Mon m;
             if (!monFromCode(code, &m) || !m.ok || m.species < 1 || m.egg) continue;
             static const int ord[6] = { 0, 1, 2, 4, 5, 3 };
-            int it = 0, et = 0, p31 = 0;
-            char iv[40], ev[40];
-            iv[0] = ev[0] = 0;
-            for (int k = 0; k != 6; k++) {
-                int a = m.iv[ord[k]], b = m.ev[ord[k]];
-                it += a; et += b; p31 += a == 31;
-                size_t l1 = strlen(iv), l2 = strlen(ev);
-                snprintf(iv + l1, sizeof iv - l1, "%s%d", k ? "/" : "", a);
-                snprintf(ev + l2, sizeof ev - l2, "%s%d", k ? "/" : "", b);
-            }
+            int it = 0, p31 = 0;
+            char pay[64];
+            int pl = 0;
+            for (int k = 0; k != 6; k++) { int a = m.iv[ord[k]]; it += a; p31 += a == 31; pl += snprintf(pay + pl, sizeof pay - (size_t)pl, "%d ", a); }
+            pl += snprintf(pay + pl, sizeof pay - (size_t)pl, "|");
+            for (int k = 0; k != 6; k++) pl += snprintf(pay + pl, sizeof pay - (size_t)pl, " %d", m.ev[ord[k]]);
             char nm[40], left[96];
             const char *sp = dexNameOf(m.species);
             snprintf(nm, sizeof nm, "%s", sp ? sp : "?");
             if (pass) snprintf(left, sizeof left, "B%d.%d %s L%d (%d)", (code - 0x100) / 30 + 1, (code - 0x100) % 30 + 1, nm, m.level, it);
             else snprintf(left, sizeof left, "P%d %s L%d (%d)", code, nm, m.level, it);
             n++; perfect += p31 >= 5;
-            if (gDynN + (int)strlen(left) + (int)strlen(iv) + (int)strlen(ev) + 12 >= (int)sizeof gDyn) continue;
+            if (gDynN + (int)strlen(left) + (int)strlen(pay) + 6 >= (int)sizeof gDyn) continue;
             char *d = gDyn + gDynN;
-            gDynN += snprintf(d, sizeof gDyn - (size_t)gDynN, "%s\1IV %s  EV %s", left, iv, ev) + 1;
-            gPush(d, p31 >= 5 ? 3 : (et >= 510 ? 5 : 0), 0x7F, 0);
+            gDynN += snprintf(d, sizeof gDyn - (size_t)gDynN, "%s\1%s", left, pay) + 1;
+            gPush(d, 7 + p31, 0x7F, 0);
         }
     }
-    gAdd(2, -1, "Green: 5 or 6 perfect IVs.  Cyan: EVs maxed at 510.");
+    gAdd(2, -1, "Name colours: 6 perfect IVs, 5, 4, 3, 2 (grey-blue); fewer is plain.");
     char *d = gDyn + gDynN;
     gDynN += snprintf(d, sizeof gDyn - (size_t)gDynN, "%d Pokemon checked, %d with 5+ perfect IVs", n, perfect) + 1;
     gPush(d, 1, 0x7F, 0);
@@ -15305,7 +15736,7 @@ static void buildToday(void) {
     int wd = lt ? lt->tm_wday : 0, mon = lt ? lt->tm_mon : 0, md = lt ? lt->tm_mday : 1;
     static const char *const mn[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
     gAdd(1, -1, "TODAY: %s, %s %d", gDayName[wd], mn[mon % 12], md);
-    gAdd(2, -1, svGen ? "[x] = done. Ticked from your last save where the game records it; press A, then Up/Down and A to tick or untick any of them." : "Load your game save to see what you have already done.");
+    gAdd(2, -1, svGen ? "[x] = done. Ticked from your last save where the game records it; press A, pick one, then A for details or Y to tick." : "Load your game save to see what you have already done.");
     int ev = gFind("~events");
     if (ev < 0) return;
     int done = 0, total = 0;
@@ -15327,12 +15758,68 @@ static void buildToday(void) {
         char *d = gDyn + gDynN;
         gDynN += snprintf(d, sizeof gDyn - (size_t)gDynN, "Done: %d of %d", done, total) + 1;
         /* put the tally under the header lines */
-        GLine tl = { d, 3, 0x7F, 0, 0 };
+        GLine tl = { d, 3, 0x7F, 0, 0, 0 };
         memmove(&gl[first + 1], &gl[first], (size_t)(nGl - first) * sizeof(GLine));
         gl[first] = tl; nGl++;
     }
     if (nGl == first) gAdd(2, -1, "Nothing special today.");
 }
+/* WALKTHROUGH > Recommended next actions (built from the save) */
+static void buildNextActions(void) {
+    if (!svGen) {
+        gAdd(1, 0, "RECOMMENDED NEXT ACTIONS");
+        gAdd(0, 0, "Load your save to get suggestions that fit your game.");
+        gAdd(2, 0, "Use Menu > Sync from game cart with a cartridge in the slot.");
+        return;
+    }
+    char a[64], b2[96];
+    storyNext(a, sizeof a, b2, sizeof b2);
+    gAdd(1, 0, "RECOMMENDED NEXT ACTIONS");
+    gAdd(6, 0, "STORY");
+    gAdd(0, 0, "%s", a);
+    gAdd(2, 0, "%s", b2);
+    int n = (int)(sizeof(storyList) / sizeof(storyList[0])), bound = -1;
+    for (int i = 0; i != n; i++) {
+        const StoryEnt *e = &storyList[i];
+        if (e->k != 'J' && e->k != 'K' && e->k != 'C' && e->k != 'N') continue;
+        int kn, d = storyDone(e, &kn);
+        if (kn && !d) { bound = i; break; }
+    }
+    if (bound < 0) bound = n;
+    int shown = 0;
+    gAdd(6, 0, "SKIPPED OR MISSED SO FAR");
+    for (int i = 0; i < bound && shown < 8; i++) {
+        const StoryEnt *e = &storyList[i];
+        if (e->k != 'F' || !e->w[0]) continue;
+        int kn, d = storyDone(e, &kn);
+        if (!kn || d) continue;
+        gAdd(0, 0, "%s (%s)", e->n, e->w);
+        shown++;
+    }
+    if (!shown) gAdd(2, 0, "Nothing left from the part of the story you finished.");
+    shown = 0;
+    gAdd(6, 0, "COMING UP");
+    for (int i = bound; i < n && shown < 8; i++) {
+        const StoryEnt *e = &storyList[i];
+        if (e->k != 'F' && e->k != 'J' && e->k != 'K' && e->k != 'C' && e->k != 'N') continue;
+        if (!e->w[0] && e->k == 'F') continue;
+        int kn, d = storyDone(e, &kn);
+        if (!kn || d) continue;
+        gAdd(0, 0, "%s%s%s%s", e->n, e->w[0] ? " (" : "", e->w, e->w[0] ? ")" : "");
+        shown++;
+    }
+    if (!shown) gAdd(2, 0, "That is every tracked story event.");
+    /* pokedex and other housekeeping */
+    int caught = 0, seen = 0;
+    for (int i = 0; i != 493; i++) { caught += (svGen[HG_DEX + 4 + (i >> 3)] >> (i & 7)) & 1; seen += (svGen[HG_DEX + 4 + 0x40 + (i >> 3)] >> (i & 7)) & 1; }
+    gAdd(6, 0, "POKEDEX");
+    gAdd(0, 0, "%d caught, %d seen of 493", caught, seen);
+    gAdd(2, 0, "Open the Pokedex (SELECT menu) for what you can catch now.");
+    if (rd32(svGen + 0x15FC + 472)) gAdd(3, 0, "A Day Care Egg is waiting to be picked up.");
+    gAdd(6, 0, "EVERY DAY");
+    gAdd(2, 0, "Check Daily and weekly events on the main menu for today.");
+}
+
 static void toolBuild(void) {
     nGl = 0; gDynN = 0;
     if (!gBin) return;
@@ -15343,6 +15830,7 @@ static void toolBuild(void) {
     else if (g->dyn == 2) buildEvIv();
     else if (g->dyn == 3) buildDash();
     else if (g->dyn == 4) buildBreed();
+    else if (g->dyn == 5) buildNextActions();
     else {
         const unsigned char *p = gBin + g->off, *end = p + g->size;
         char head[40] = "";
@@ -15358,7 +15846,8 @@ static void toolBuild(void) {
                     char kb[200];
                     snprintf(kb, sizeof kb, "%s|%s", head, tx);
                     gl[nGl - 1].ck = tdHash(kb);
-                    if (!strcasecmp(head, gDayName[wdn])) {   /* today's section: the save knows what is done */
+                    if (!strcasecmp(head, gDayName[wdn])) {   /* today's section: the save knows what is done, and the tick is shared with the Today page */
+                        gl[nGl - 1].ck2 = tdHash(tx); tdLoad();
                         int ev = gFind("~events");
                         if (ev >= 0) {
                             const unsigned char *q = gBin + gp[ev].off, *qe = q + gp[ev].size;
@@ -15421,13 +15910,22 @@ static void toolGroup(int dir) {
 }
 #define TOOL_LINES 17
 static u32 gStyleCol(int st) {
-    switch (st) { case 1: return cGold; case 2: return cDim; case 3: return cGC; case 4: return cRed; case 5: return cCyan; case 6: return cGold; default: return cText; }
+    switch (st) {
+        case 1: return cGold; case 2: return cDim; case 3: return cGC; case 4: return cRed; case 5: return cCyan; case 6: return cGold;
+        case 9: return RGB(176, 206, 232);    /* 2 perfect IVs */
+        case 10: return RGB(150, 220, 170);   /* 3 */
+        case 11: return RGB(120, 226, 120);   /* 4 */
+        case 12: return RGB(238, 204, 104);   /* 5 */
+        case 13: return RGB(250, 150, 190);   /* 6 */
+        default: return cText;
+    }
 }
 static void drawToolTop(void) {
     C2D_TargetClear(topT, cBg);
     C2D_SceneBegin(topT); curScrW = 400;
     headerBar(25);
     if (!gBin) { T(8, 1, 0.7f, cText, "TOOLS"); TC(200, 110, 0.42f, cDim, "%s", statusMsg[0] ? statusMsg : gErr); return; }
+    if (evDet) { drawEvDetail(); return; }
     TF(8, 1, 0.7f, 380, cText, "%s", gp[toolSel].name);
     for (int r = 0; r != TOOL_LINES; r++) {
         int k = toolScr + r;
@@ -15438,12 +15936,37 @@ static void drawToolTop(void) {
         if (l->st == 1) C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 12, cDark);
         if (toolRead && gTickPg && k == toolCur) C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 13, cSel);
         if (l->flag || l->ck) {
-            int d = l->ck ? gDone(l) : (svGen && evFlag(l->flag - 1));
+            int d = l->ck ? gDone(l) : gFlagSet(l->flag);
             TF(8, y, 0.36f, 24, d ? cGC : cDim, "%s", d ? "[x]" : "[ ]");
             x = 30;
         }
         const char *sep = strchr(l->t, '\1');
         u32 col = gStyleCol(l->st);
+        if (gp[toolSel].dyn == 2 && l->st >= 7 && l->st <= 14 && sep) {   /* EV and IV rows: coloured name, numbers in cells */
+            static const char *const sn[6] = { "HP", "Atk", "Def", "SpA", "SpD", "Spe" };
+            if (l->st == 14) {
+                TF(8, y, 0.32f, 160, cDim, "IV (31 is perfect)");
+                TF(268, y, 0.3f, 100, cDim, "EV (252 per stat)");
+                for (int k = 0; k != 6; k++) TR(172.0f + 15.0f * (float)(k + 1) - 2, y + 0.5f, 0.26f, cDim, "%s", sn[k]);
+                continue;
+            }
+            char left[96];
+            size_t n = (size_t)(sep - l->t);
+            if (n > 95) n = 95;
+            memcpy(left, l->t, n); left[n] = 0;
+            TF(x, y, 0.36f, 162 - (x - 8), col, "%s", left);
+            int iv[6] = { 0 }, ev[6] = { 0 };
+            if (sscanf(sep + 1, "%d %d %d %d %d %d |%d %d %d %d %d %d", &iv[0], &iv[1], &iv[2], &iv[3], &iv[4], &iv[5], &ev[0], &ev[1], &ev[2], &ev[3], &ev[4], &ev[5]) == 12) {
+                int et = 0;
+                for (int k = 0; k != 6; k++) {
+                    et += ev[k];
+                    TR(172.0f + 15.0f * (float)(k + 1) - 2, y, 0.34f, iv[k] == 31 ? cGold : cDim, "%d", iv[k]);
+                    TR(268.0f + 18.0f * (float)(k + 1) - 2, y, 0.34f, ev[k] >= 252 ? cCyan : (ev[k] ? cText : cDim), "%d", ev[k]);
+                }
+                if (et >= 510) TR(394, y + 1, 0.28f, cCyan, "MAX");
+            }
+            continue;
+        }
         if (sep) {
             char left[96];
             size_t n = (size_t)(sep - l->t);
@@ -15464,6 +15987,14 @@ static void drawToolBottom(void) {
     C2D_DrawRectSolid(0, 0, Z_PANEL, 320, 24, cRed);
     TC(160, 3, 0.5f, cText, toolMode == 1 ? "DAILY AND WEEKLY EVENTS" : "TOOLS");
     if (!gBin) { TF(8, 40, 0.42f, 304, cDim, "%s", statusMsg[0] ? statusMsg : gErr); TF(8, 220, 0.36f, 304, cDim, "B: back"); return; }
+    if (evDet) {
+        TF(8, 40, 0.42f, 304, cText, "%s", evDetLine >= 0 && gl[evDetLine].ck && gDone(&gl[evDetLine]) ? "[x] Done" : "[ ] Not done yet");
+        TF(8, 70, 0.4f, 304, cDim, "Y: tick or untick");
+        TF(8, 90, 0.4f, 304, cDim, "X: show on the map");
+        TF(8, 110, 0.4f, 304, cDim, "up/down: scroll");
+        TF(8, 130, 0.4f, 304, cDim, "B: back to the list");
+        return;
+    }
     int cur = toolItemIdx(), rows = 10;
     if (cur < toolListScr) toolListScr = cur;
     if (cur >= toolListScr + rows) toolListScr = cur - rows + 1;
@@ -15479,7 +16010,7 @@ static void drawToolBottom(void) {
             TF(16, y + 2, 0.4f, 296, k == cur ? cText : cDim, "%s", gp[gItems[k].page].name);
         }
     }
-    TF(4, 214, 0.32f, 312, cDim, toolRead ? (gTickPg ? "up/down: choose   A: tick or untick   left/right: page   B: back" : gp[toolSel].dyn == 4 ? "left/right: Pokemon  L/R: +-10  Y: dex/A-Z order  X: next letter" : "up/down: scroll   left/right: page   X/Y: next/prev heading") : "up/down: page   A: read   L/R: group   B: back");
+    TF(4, 214, 0.32f, 312, cDim, toolRead ? (gTickPg ? "up/down: choose  A: details  Y: tick  X: map  L/R: day  B: back" : gp[toolSel].dyn == 4 ? "left/right: Pokemon  L/R: +-10  Y: dex/A-Z order  X: next letter" : "up/down: scroll   left/right: page   X/Y: next/prev heading") : "up/down: page   A: read   L/R: group   B: back");
     TF(4, 226, 0.32f, 312, cDim, "Circle Pad also scrolls the text");
 }
 static void toolHeading(int dir) {
@@ -15490,10 +16021,124 @@ static void toolHeading(int dir) {
         if (gl[k].st == 1) { toolScr = k; return; }
     }
 }
+
+/* ---- event detail screen: A on a tick line ---- */
+typedef struct { char t[64]; unsigned char st; } EvL;
+static EvL evL[48];
+static int nEvL = 0, evDetScr = 0;
+static char evTitle[100], evWhere[100], evMap[80];
+static void evAdd(int st, const char *t) {
+    if (nEvL < 48) { snprintf(evL[nEvL].t, sizeof evL[nEvL].t, "%s", t); evL[nEvL].st = (unsigned char)st; nEvL++; }
+}
+static int evLineDay(int k) {
+    if (!gWeekPg) { time_t t = time(NULL); struct tm *lt = localtime(&t); return lt ? lt->tm_wday : 0; }
+    for (int i = k; i >= 0; i--) if (gl[i].st == 1) for (int d = 0; d != 7; d++) if (!strcasecmp(gl[i].t, gDayName[d])) return d;
+    return 0;
+}
+static void evBuild(int k) {
+    nEvL = 0; evDetScr = 0; evMap[0] = 0;
+    const char *tx = gl[k].t, *sep = strchr(tx, '\1');
+    size_t n = sep ? (size_t)(sep - tx) : strlen(tx);
+    if (n > sizeof evTitle - 1) n = sizeof evTitle - 1;
+    memcpy(evTitle, tx, n); evTitle[n] = 0;
+    snprintf(evWhere, sizeof evWhere, "%s", sep ? sep + 1 : "");
+    int day = evLineDay(k);
+    int dt = gFind("~detail");
+    int found = 0;
+    if (dt >= 0) {
+        const unsigned char *p = gBin + gp[dt].off, *end = p + gp[dt].size;
+        int on = 0, reqHdr = 0, txtHdr = 0;
+        while (p + 4 <= end) {
+            int st = p[0];
+            const char *t = (const char *)p + 4;
+            p += 4 + strlen(t) + 1;
+            if (st == 1) { if (on) break; on = !strcmp(t, evTitle); found = on; continue; }
+            if (!on) continue;
+            if (!strncmp(t, "@map:", 5)) { snprintf(evMap, sizeof evMap, "%s", t + 5); continue; }
+            if (st == 4 && !reqHdr) { evAdd(6, "NEEDS FIRST"); reqHdr = 1; }
+            if (st == 0 && !txtHdr) { evAdd(6, "DETAILS"); txtHdr = 1; }
+            evAdd(st, t);
+        }
+    }
+    int ev = gFind("~events");
+    if (ev >= 0) {
+        const unsigned char *p = gBin + gp[ev].off, *end = p + gp[ev].size;
+        int on = 0, hdr = 0;
+        while (p + 4 <= end) {
+            int st = p[0], dm = p[1];
+            const char *t = (const char *)p + 4;
+            p += 4 + strlen(t) + 1;
+            int isEv = st == 0 && t[0] && t[0] != ' ';
+            if (isEv) on = (dm >> day & 1) && !strncmp(t, evTitle, strlen(evTitle)) && (t[strlen(evTitle)] == '\1' || !t[strlen(evTitle)]);
+            else if (on && t[0] && (dm >> day & 1)) {
+                if (!hdr) { evAdd(6, "NOTES FOR THIS DAY"); hdr = 1; }
+                while (*t == ' ') t++;
+                evAdd(st == 1 ? 6 : st == 0 ? 0 : st, t);
+            }
+        }
+    }
+    if (!found) {
+        evAdd(2, "Rematch trainers call you on the day shown, once");
+        evAdd(2, "their number is in your PokeGear.");
+    }
+    evDetLine = k;
+}
+static int evFindLoc(const char *name) {
+    for (int i = 0; i != NUM_MAPLOC; i++) if (!strcasecmp(mapLoc[i].name, name)) return i;
+    return -1;
+}
+static void showMapTag(const char *mapTag, const char *evWhere, int ret) {
+    char tag[100];
+    snprintf(tag, sizeof tag, "%s", mapTag);
+    if (!tag[0]) {
+        /* guess from the "where" text: the part before the first comma */
+        char w[100];
+        snprintf(w, sizeof w, "%s", evWhere);
+        char *c = strchr(w, ',');
+        if (c) *c = 0;
+        if (!strcmp(w, "Saffron Dojo")) snprintf(tag, sizeof tag, "Saffron City|Fighting Dojo");
+        else snprintf(tag, sizeof tag, "%s", w);
+    }
+    char *bar = strchr(tag, '|');
+    if (bar) *bar++ = 0;
+    int loc = evFindLoc(tag);
+    if (loc < 0) { statusMsg = "No map spot for this one"; return; }
+    mapPick(loc);
+    toolOpen = 0; infoOpen = 0; mapOpen = 1; evRet = ret; mapView = 3;
+    if (worldN[loc]) {
+        detailEnter();
+        if (bar) for (int f = 0; f != worldN[loc]; f++) if (wLow(worldEnt[worldFirst[loc] + f].lab, bar)) { worldVar = f; wFilter = 0; wFirstSel(); break; }
+    }
+}
+static void evShowMap(void) { showMapTag(evMap, evWhere, 1); }
+static void drawEvDetail(void) {
+    C2D_TargetClear(topT, cBg);
+    C2D_SceneBegin(topT); curScrW = 400;
+    headerBar(25);
+    TF(8, 1, 0.55f, 384, cText, "%s", evTitle);
+    float y = 30;
+    if (evWhere[0]) { TF(8, y, 0.4f, 384, cCyan, "Where: %s", evWhere); y += 18; }
+    int shown = 0;
+    for (int i = evDetScr; i < nEvL && shown < 14; i++, shown++) {
+        const EvL *l = &evL[i];
+        if (l->st == 6) { C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 13, cDark); TF(8, y, 0.36f, 384, cGold, "%s", l->t); }
+        else TF(12, y, 0.36f, 380, l->st == 4 ? cRed : gStyleCol(l->st), "%s", l->t);
+        y += 13.5f;
+    }
+    if (evDetScr + shown < nEvL) TR(394, 222, 0.34f, cDim, "more...");
+}
 static void toolInput(u32 down, u32 rep) {
     if (!gBin) { if (down & KEY_B) { toolCloseScreen(); homeOpen = 1; } return; }
+    if (evDet) {
+        if (down & KEY_B) { evDet = 0; return; }
+        if (rep & KEY_DOWN) { if (evDetScr + 14 < nEvL) evDetScr++; }
+        if (rep & KEY_UP) { if (evDetScr > 0) evDetScr--; }
+        if ((down & KEY_Y) && evDetLine >= 0 && gl[evDetLine].ck) { gTick(&gl[evDetLine]); toolBuild(); }
+        if (down & KEY_X) evShowMap();
+        return;
+    }
     int maxScr = nGl > TOOL_LINES ? nGl - TOOL_LINES : 0;
-    if (down & KEY_B) { if (toolRead) toolRead = 0; else { toolCloseScreen(); homeOpen = 1; } return; }
+    if (down & KEY_B) { if (toolRead) toolRead = 0; else if (toolRet) { toolRet = 0; toolCloseScreen(); infoOpen = 1; infoMenu = 0; infoSec = 6; infoBuild(); } else { toolCloseScreen(); homeOpen = 1; } return; }
     if (toolRead && gTickPg) {
         if (toolCur < 0 || toolCur >= nGl || !gl[toolCur].ck) { toolCur = -1; for (int i = toolScr; i != nGl; i++) if (gl[i].ck) { toolCur = i; break; } }
         int dir = (rep & KEY_DOWN) ? 1 : (rep & KEY_UP) ? -1 : 0;
@@ -15510,7 +16155,11 @@ static void toolInput(u32 down, u32 rep) {
                 if (j >= 0 && j >= toolScr && j < toolScr + TOOL_LINES) toolCur = j;
             }
         }
-        if (toolCur >= 0 && (down & KEY_A) && gl[toolCur].ck && toolCur >= toolScr && toolCur < toolScr + TOOL_LINES) { gTick(gl[toolCur].ck); toolBuild(); }
+        if (toolCur >= 0 && gl[toolCur].ck && toolCur >= toolScr && toolCur < toolScr + TOOL_LINES) {
+            if (down & KEY_Y) { gTick(&gl[toolCur]); toolBuild(); }
+            if (down & KEY_A) { evBuild(toolCur); evDet = 1; }
+            if (down & KEY_X) { evBuild(toolCur); evShowMap(); }
+        }
     } else if (toolRead && gp[toolSel].dyn == 4) {
         int d = 0;
         if (rep & KEY_RIGHT) d = 1;
@@ -15537,8 +16186,8 @@ static void toolInput(u32 down, u32 rep) {
         if (rep & KEY_LEFT) toolScr -= TOOL_LINES - 1;
     }
     if (!(toolRead && gp[toolSel].dyn == 4)) {
-        if (down & KEY_Y) toolHeading(1);
-        if (down & KEY_X) toolHeading(-1);
+        if (toolRead && gTickPg) { if (down & KEY_R) toolHeading(1); if (down & KEY_L) toolHeading(-1); }
+        else { if (down & KEY_Y) toolHeading(1); if (down & KEY_X) toolHeading(-1); }
     }
     circlePosition cp;
     hidCircleRead(&cp);
@@ -15558,8 +16207,1369 @@ static void toolInput(u32 down, u32 rep) {
     if (toolScr < 0) toolScr = 0;
 }
 
+/* ---------- Standalone Pokedex: every species, no save needed ---------- */
+#ifndef DEX_FILE
+#define DEX_FILE "romfs:/pokedex.bin"
+#endif
+#ifndef DEXSPR_FILE
+#define DEXSPR_FILE "romfs:/dexspr.bin"
+#endif
+static int dxSel = 1, dxScr = 0, dxDetail = 0, dxPage = 0, dxPgScr = 0, dxSlot = 0, dxTexSlot = -1, dxTexOk = 0;
+static u8 *dxBin = NULL;
+static size_t dxLen = 0;
+static const char *dxErr = "";
+static u8 *dxSprTab = NULL;          /* slot table of dexspr.bin: 20 bytes per slot */
+static int dxNSlots = 0;
+static short dxSlotFirst[495], dxSlotN[495], dxPre[495];
+static C3D_Tex dxTex[2];
+static const char *const dxTypeName[18] = { "Normal", "Fighting", "Flying", "Poison", "Ground", "Rock", "Bug", "Ghost", "Steel", "???", "Fire", "Water", "Grass", "Electric", "Psychic", "Ice", "Dragon", "Dark" };
+static const char *const dxEggName[16] = { "-", "Monster", "Water 1", "Bug", "Flying", "Field", "Fairy", "Grass", "Human-Like", "Water 3", "Mineral", "Amorphous", "Water 2", "Ditto", "Dragon", "No Eggs" };
+static const char *const dxGrowName[6] = { "Medium Fast", "Erratic", "Fluctuating", "Medium Slow", "Fast", "Slow" };
+static const char *const dxStatName[6] = { "HP", "Attack", "Defense", "Speed", "Sp. Atk", "Sp. Def" };
+static const char *const dxCatName[3] = { "Phys", "Spec", "Status" };
+static u32 dxTypeCol(int t) {
+    static const unsigned char c[18][3] = { {168,168,120}, {192,48,40}, {168,144,240}, {160,64,160}, {224,192,104}, {184,160,56}, {168,184,32}, {112,88,152}, {184,184,208}, {104,160,144},
+                                            {240,128,48}, {104,144,240}, {120,200,80}, {248,208,48}, {248,88,136}, {152,216,216}, {112,56,248}, {112,88,72} };
+    if (t < 0 || t > 17) t = 9;
+    return C2D_Color32(c[t][0], c[t][1], c[t][2], 255);
+}
+static u16 dxRd16(const u8 *p) { return (u16)(p[0] | (p[1] << 8)); }
+static const u8 *dxRec(int sp) {
+    if (!dxBin || sp < 1 || sp > 493) return NULL;
+    return dxBin + 10 + 4 * 493 + (size_t)(dxBin[10 + 4 * (sp - 1)] | (dxBin[11 + 4 * (sp - 1)] << 8) | (dxBin[12 + 4 * (sp - 1)] << 16) | ((size_t)dxBin[13 + 4 * (sp - 1)] << 24));
+}
+static const u8 *dxTmList(void) { return dxBin + (dxBin[6] | (dxBin[7] << 8) | (dxBin[8] << 16) | ((size_t)dxBin[9] << 24)); }
+static const u8 *dxMoveTab(void) { return dxTmList() + 200; }
+/* offsets inside a record */
+#define DX_LVL 37
+static const u8 *dxLvlMoves(const u8 *r, int *n) { *n = r[DX_LVL]; return r + DX_LVL + 1; }
+static const u8 *dxEggMoves(const u8 *r, int *n) { int a; const u8 *p = dxLvlMoves(r, &a); p += 3 * a; *n = p[0]; return p + 1; }
+static const u8 *dxEvos(const u8 *r, int *n) { int a, b; const u8 *p = dxEggMoves(r, &a); p += 2 * a; (void)b; *n = p[0]; return p + 1; }
+static int dxLoad(void) {
+    if (dxBin) return 1;
+    FILE *f = fopen(DEX_FILE, "rb");
+    if (!f) { dxErr = "pokedex.bin is missing from the app"; return 0; }
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    u8 *b = (u8 *)malloc((size_t)n);
+    if (!b || fread(b, 1, (size_t)n, f) != (size_t)n || memcmp(b, "DPX1", 4) != 0) { fclose(f); free(b); dxErr = "pokedex.bin is damaged"; return 0; }
+    fclose(f);
+    dxBin = b; dxLen = (size_t)n;
+    memset(dxPre, 0, sizeof dxPre);
+    for (int sp = 1; sp <= 493; sp++) {
+        int ne; const u8 *e = dxEvos(dxRec(sp), &ne);
+        for (int i = 0; i != ne; i++) { int t = dxRd16(e); if (t >= 1 && t <= 493 && !dxPre[t]) dxPre[t] = (short)sp; e += 3 + e[2]; }
+    }
+    f = fopen(DEXSPR_FILE, "rb");
+    memset(dxSlotFirst, 0, sizeof dxSlotFirst); memset(dxSlotN, 0, sizeof dxSlotN);
+    if (f) {
+        u8 hd[8];
+        if (fread(hd, 1, 8, f) == 8 && !memcmp(hd, "DSP2", 4)) {
+            int ns = hd[4] | (hd[5] << 8);
+            u8 *t = (u8 *)malloc((size_t)ns * 20);
+            if (t && fread(t, 1, (size_t)ns * 20, f) == (size_t)ns * 20) {
+                dxSprTab = t; dxNSlots = ns;
+                for (int i = 0; i != ns; i++) { int sp = t[i * 20] | (t[i * 20 + 1] << 8); if (sp < 1 || sp > 493) continue; if (!dxSlotN[sp]) dxSlotFirst[sp] = (short)i; dxSlotN[sp]++; }
+            } else free(t);
+        }
+        fclose(f);
+    }
+    return 1;
+}
+static void dxFreeTex(void) {
+    if (dxTexOk) { C3D_TexDelete(&dxTex[0]); C3D_TexDelete(&dxTex[1]); }
+    dxTexOk = 0; dxTexSlot = -1;
+}
+/* build the two textures (normal, shiny) of one sprite slot */
+static int dxBackView = 0;           /* 0 front, 1 back */
+static void dxLoadSprite(int slot) {
+    if (slot * 2 + dxBackView == dxTexSlot) return;
+    dxFreeTex();
+    if (!dxSprTab || slot < 0 || slot >= dxNSlots) return;
+    FILE *f = fopen(DEXSPR_FILE, "rb");
+    if (!f) return;
+    u32 off = (u32)(dxSprTab[slot * 20 + 14] | (dxSprTab[slot * 20 + 15] << 8) | (dxSprTab[slot * 20 + 16] << 16) | ((u32)dxSprTab[slot * 20 + 17] << 24));
+    static u8 buf[6464];
+    int ok = fseek(f, (long)off, SEEK_SET) == 0 && fread(buf, 1, sizeof buf, f) == sizeof buf;
+    fclose(f);
+    if (!ok) return;
+    if (!C3D_TexInit(&dxTex[0], 128, 128, GPU_RGBA5551)) return;
+    if (!C3D_TexInit(&dxTex[1], 128, 128, GPU_RGBA5551)) { C3D_TexDelete(&dxTex[0]); return; }
+    for (int k = 0; k != 2; k++) {
+        u16 pal[16];
+        const u8 *pix4 = buf + (dxBackView ? 3200 : 0);
+        for (int i = 0; i != 16; i++) {
+            u16 v = dxRd16(buf + 6400 + 32 * k + 2 * i);
+            pal[i] = (u16)(((v & 31) << 11) | (((v >> 5) & 31) << 6) | (((v >> 10) & 31) << 1) | 1);
+        }
+        u16 *dst = (u16 *)dxTex[k].data;
+        memset(dst, 0, 128 * 128 * 2);
+        for (int y = 0; y != 80; y++) for (int x = 0; x != 80; x++) {
+            int j = y * 80 + x, v = (pix4[j >> 1] >> ((j & 1) * 4)) & 15;
+            if (!v) continue;
+            int m = (x & 1) | ((y & 1) << 1) | ((x & 2) << 1) | ((y & 2) << 2) | ((x & 4) << 2) | ((y & 4) << 3);
+            dst[((y >> 3) * 16 + (x >> 3)) * 64 + m] = pal[v];
+        }
+        GSPGPU_FlushDataCache(dst, 128 * 128 * 2);
+        C3D_TexSetFilter(&dxTex[k], GPU_NEAREST, GPU_NEAREST);
+        C3D_TexSetWrap(&dxTex[k], GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+    }
+    dxTexOk = 1; dxTexSlot = slot * 2 + dxBackView;
+}
+static void dxDrawSprite(int k, float x, float y, float z) {
+    if (!dxTexOk) return;
+    Tex3DS_SubTexture sub;
+    sub.width = 80; sub.height = 80;
+    sub.left = 0.0f; sub.right = 80.0f / 128; sub.top = 1.0f; sub.bottom = 1.0f - 80.0f / 128;
+    C2D_Image img = { &dxTex[k], &sub };
+    C2D_DrawImageAt(img, x, y, Z_ROW, NULL, z, z);
+}
+static int dxPicIdx(void) { int n = dxSlotN[dxSel] * 2; return n ? (dxSlot % n + n) % n : 0; }
+static int dxSlotCur(void) { if (!dxSlotN[dxSel]) return -1; dxBackView = dxPicIdx() & 1; return dxSlotFirst[dxSel] + dxPicIdx() / 2; }
+static const char *dxSlotLabel(int slot) {
+    static char b[16];
+    memcpy(b, dxSprTab + slot * 20 + 3, 11); b[11] = 0;
+    return b[0] == 'F' && b[1] == ':' ? b + 2 : b;
+}
+/* version of the wild encounters: 1 HG only, 2 SS only, 3 both, 0 not wild */
+static int dxVersion(int sp) {
+    int v = 0;
+    for (int i = 0; i != NUM_MAPENC; i++) if (mapEnc[i].sp == sp) v |= mapEnc[i].vt & 3 ? (mapEnc[i].vt & 3) : 3;
+    return v;
+}
+static int dxAct = 0, dxActId = 0, dxAux = 0, dxAuxId = 0, dxCur = 0, dxFilt = 0, dxMvType = -1, dxSave = 0;
+static void dxCurFix(void);
+static int dxCaught(int sp), dxSeen(int sp);
+typedef struct { char l[56]; char r[40]; u32 col; short hdr, act; int id; } DxRow;
+#define DX_MAXROWS 1400
+static DxRow dxr[DX_MAXROWS];
+static int dxN = 0;
+static void dxAdd(u32 col, int hdr, const char *l, const char *fmt, ...) {
+    if (dxN >= DX_MAXROWS) return;
+    DxRow *r = &dxr[dxN++];
+    snprintf(r->l, sizeof r->l, "%s", l);
+    r->r[0] = 0;
+    if (fmt) { va_list ap; va_start(ap, fmt); vsnprintf(r->r, sizeof r->r, fmt, ap); va_end(ap); }
+    r->col = col; r->hdr = (short)hdr; r->act = (short)dxAct; r->id = dxActId;
+    dxAct = 0; dxActId = 0;
+}
+static void dxMoveRow(u32 col, const char *pre, int mv) {
+    char l[56];
+    snprintf(l, sizeof l, "%s%s", pre, mv > 0 && mv < 468 ? moveNames[mv] : "?");
+    const u8 *m = dxMoveTab() + 5 * mv;
+    if (mv > 0 && mv < 468) {
+        char pw[8], ac[8];
+        if (m[2]) snprintf(pw, sizeof pw, "%d", m[2]); else snprintf(pw, sizeof pw, "-");
+        if (m[3]) snprintf(ac, sizeof ac, "%d", m[3]); else snprintf(ac, sizeof ac, "-");
+        dxAct = 1; dxActId = mv;
+        dxAdd(col, 0, l, "%s %s %s %s %dpp", dxTypeName[m[0] > 17 ? 9 : m[0]], dxCatName[m[1] > 2 ? 2 : m[1]], pw, ac, m[4]);
+    } else dxAdd(col, 0, l, NULL);
+}
+static void dxFamily(int sp, int depth, int from) {
+    char l[56];
+    int ne; const u8 *e = dxEvos(dxRec(sp), &ne);
+    snprintf(l, sizeof l, "%*s%s%s", depth * 2, "", sp == dxSel ? "> " : "", dexNameOf(sp));
+    if (sp != dxSel) { dxAct = 3; dxActId = sp; }
+    if (dxSave) dxAdd(sp == dxSel ? cGold : (dxCaught(sp) ? cGC : cText), 0, l, "#%03d  %s", sp, dxCaught(sp) ? "caught" : dxSeen(sp) ? "seen" : "");
+    else dxAdd(sp == dxSel ? cGold : cText, 0, l, from ? "#%03d" : "#%03d", sp);
+    for (int i = 0; i != ne; i++) {
+        int t = dxRd16(e), n = e[2];
+        char tx[48]; memcpy(tx, e + 3, n < 47 ? n : 47); tx[n < 47 ? n : 47] = 0;
+        snprintf(l, sizeof l, "%*s-> %s", depth * 2 + 1, "", tx);
+        dxAdd(cDim, 0, l, NULL);
+        if (t >= 1 && t <= 493) dxFamily(t, depth + 1, 1);
+        e += 3 + n;
+    }
+}
+/* ---- Pokedex entries, move and ability descriptions (romfs/dexflv.bin) ---- */
+#ifndef DEXFLV_FILE
+#define DEXFLV_FILE "romfs:/dexflv.bin"
+#endif
+static u8 *dxFlv = NULL;
+static int dxFlvTried = 0;
+/* kind: 0 HeartGold entry, 1 SoulSilver entry, 2 move, 3 ability */
+static const char *dxFlvTxt(int kind, int i) {
+    static const int base[4] = { 0, 494, 988, 1456 }, cnt[4] = { 494, 494, 468, 124 };
+    if (!dxFlvTried) {
+        dxFlvTried = 1;
+        FILE *f = fopen(DEXFLV_FILE, "rb");
+        if (f) {
+            fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+            u8 *b = (u8 *)malloc((size_t)n);
+            if (b && fread(b, 1, (size_t)n, f) == (size_t)n && n > 10 + 4 * 1580 && !memcmp(b, "DFL1", 4)) dxFlv = b; else free(b);
+            fclose(f);
+        }
+    }
+    if (!dxFlv || kind < 0 || kind > 3 || i < 0 || i >= cnt[kind]) return "";
+    const u8 *t = dxFlv + 10 + 4 * (base[kind] + i);
+    u32 o = (u32)(t[0] | (t[1] << 8) | (t[2] << 16) | ((u32)t[3] << 24));
+    return (const char *)(dxFlv + 10 + 4 * 1580 + o);
+}
+/* adds text broken into rows of at most w characters */
+static void dxWrap(u32 col, const char *txt, int w) {
+    int n = (int)strlen(txt), p = 0;
+    while (p < n) {
+        int e = p + w;
+        if (e >= n) e = n; else { while (e > p && txt[e] != ' ') e--; if (e == p) e = p + w; }
+        char l[56]; int len = e - p; if (len > 55) len = 55;
+        memcpy(l, txt + p, (size_t)len); l[len] = 0;
+        dxAdd(col, 0, l, NULL);
+        p = e; while (txt[p] == ' ') p++;
+    }
+}
+/* type chart, generation IV: attacker, defender, 0 no effect / 1 not very effective / 2 super effective */
+static const signed char dxChart[][3] = {
+    {0,5,1},{0,8,1},{0,7,0},
+    {10,10,1},{10,11,1},{10,12,2},{10,15,2},{10,6,2},{10,5,1},{10,16,1},{10,8,2},
+    {11,10,2},{11,11,1},{11,12,1},{11,4,2},{11,5,2},{11,16,1},
+    {13,11,2},{13,13,1},{13,12,1},{13,4,0},{13,2,2},{13,16,1},
+    {12,10,1},{12,11,2},{12,12,1},{12,3,1},{12,4,2},{12,2,1},{12,6,1},{12,5,2},{12,16,1},{12,8,1},
+    {15,10,1},{15,11,1},{15,12,2},{15,15,1},{15,4,2},{15,2,2},{15,16,2},{15,8,1},
+    {1,0,2},{1,15,2},{1,3,1},{1,2,1},{1,14,1},{1,6,1},{1,5,2},{1,7,0},{1,17,2},{1,8,2},
+    {3,12,2},{3,3,1},{3,4,1},{3,5,1},{3,7,1},{3,8,0},
+    {4,10,2},{4,13,2},{4,12,1},{4,3,2},{4,2,0},{4,6,1},{4,5,2},{4,8,2},
+    {2,13,1},{2,12,2},{2,1,2},{2,6,2},{2,5,1},{2,8,1},
+    {14,1,2},{14,3,2},{14,14,1},{14,17,0},{14,8,1},
+    {6,10,1},{6,12,2},{6,1,1},{6,3,1},{6,2,1},{6,14,2},{6,7,1},{6,17,2},{6,8,1},
+    {5,10,2},{5,15,2},{5,1,1},{5,4,1},{5,2,2},{5,6,2},{5,8,1},
+    {7,0,0},{7,14,2},{7,7,2},{7,17,1},{7,8,1},
+    {16,16,2},{16,8,1},
+    {17,1,1},{17,14,2},{17,7,2},{17,17,1},{17,8,1},
+    {8,10,1},{8,11,1},{8,13,1},{8,15,2},{8,5,2},{8,8,1}
+};
+static int dxMul(int atk, int def) {   /* x4 scale: 0, 2 (half), 4, 8 */
+    for (unsigned i = 0; i != sizeof dxChart / sizeof dxChart[0]; i++)
+        if (dxChart[i][0] == atk && dxChart[i][1] == def) return dxChart[i][2] == 0 ? 0 : dxChart[i][2] == 1 ? 2 : 8;
+    return 4;
+}
+static const unsigned char dxAtkTypes[17] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17 };
+static int dxAbilIs(int id, const char *nm) { return id > 0 && id < 319 && !strcasecmp(abilityNames[id], nm); }
+static void dxTypeRow(u32 col, const char *head, int mask) {
+    char l[200]; int n = snprintf(l, sizeof l, "%s", head);
+    int first = 1;
+    for (int i = 0; i != 17; i++) if (mask & (1 << i)) { n += snprintf(l + n, sizeof l - (size_t)n, "%s%s", first ? "" : ", ", dxTypeName[dxAtkTypes[i]]); first = 0; }
+    dxWrap(col, l, 50);
+}
+static void dxBuildMatch(const u8 *r) {
+    int t1 = r[6] > 17 ? 9 : r[6], t2 = r[7] > 17 ? 9 : r[7];
+    int g[5] = { 0, 0, 0, 0, 0 };   /* x4, x2, x1/2, x1/4, x0 */
+    for (int i = 0; i != 17; i++) {
+        int m = dxMul(dxAtkTypes[i], t1);
+        if (t2 != t1) m = m * dxMul(dxAtkTypes[i], t2) / 4;
+        if (m == 0) g[4] |= 1 << i; else if (m >= 16) g[0] |= 1 << i; else if (m == 8) g[1] |= 1 << i; else if (m == 2) g[2] |= 1 << i; else if (m == 1) g[3] |= 1 << i;
+    }
+    dxAdd(cGold, 1, "DAMAGE TAKEN", "%s%s%s", dxTypeName[t1], t2 != t1 ? " / " : "", t2 != t1 ? dxTypeName[t2] : "");
+    static const char *const hd[5] = { "Takes x4 from", "Takes x2 from", "Takes x1/2 from", "Takes x1/4 from", "Immune to" };
+    static const int ordr[5] = { 0, 1, 2, 3, 4 };
+    int any = 0;
+    for (int k = 0; k != 5; k++) if (g[ordr[k]]) { dxAdd(k < 2 ? cRed : k == 4 ? cCyan : cGC, 0, hd[k], NULL); dxTypeRow(cText, "  ", g[ordr[k]]); any = 1; }
+    if (!any) dxAdd(cDim, 0, "Takes normal damage from everything.", NULL);
+    int shown = 0;
+    for (int a = 0; a != 2; a++) {
+        int id = r[8 + a];
+        if (!id || (a && id == r[8])) continue;
+        const char *tx = NULL;
+        if (dxAbilIs(id, "Levitate")) tx = "Immune to Ground moves.";
+        else if (dxAbilIs(id, "Flash Fire")) tx = "Immune to Fire moves (and powers up its own).";
+        else if (dxAbilIs(id, "Volt Absorb")) tx = "Immune to Electric moves (heals instead).";
+        else if (dxAbilIs(id, "Motor Drive")) tx = "Immune to Electric moves (Speed up instead).";
+        else if (dxAbilIs(id, "Water Absorb")) tx = "Immune to Water moves (heals instead).";
+        else if (dxAbilIs(id, "Dry Skin")) tx = "Immune to Water (heals); Fire does x1.25.";
+        else if (dxAbilIs(id, "Wonder Guard")) tx = "Only super effective moves can hit it.";
+        else if (dxAbilIs(id, "Thick Fat")) tx = "Fire and Ice damage is halved.";
+        else if (dxAbilIs(id, "Heatproof")) tx = "Fire damage is halved.";
+        else if (dxAbilIs(id, "Filter") || dxAbilIs(id, "Solid Rock")) tx = "Super effective damage is x0.75.";
+        if (!tx) continue;
+        if (!shown) { dxAdd(cGold, 1, "ABILITY EFFECTS", NULL); shown = 1; }
+        dxAct = 2; dxActId = id;
+        dxAdd(cText, 0, abilityNames[id], NULL);
+        dxWrap(cDim, tx, 50);
+    }
+}
+static void dxBuildBreed(const u8 *r) {
+    int g1 = r[18] & 15, g2 = r[19] & 15, root = dxSel;
+    for (int g = 0; g != 8 && dxPre[root]; g++) root = dxPre[root];
+    dxAdd(cGold, 1, "BREEDING", NULL);
+    if (r[14] == 255) dxAdd(cText, 0, "Gender", "none"); else dxAdd(cText, 0, "Gender", "%d%% male  %d%% female", (254 - r[14]) * 1000 / 2540, r[14] * 1000 / 2540);
+    dxAdd(cText, 0, "Egg groups", "%s%s%s", dxEggName[g1], g2 != g1 ? " / " : "", g2 != g1 ? dxEggName[g2] : "");
+    dxAdd(cText, 0, "Egg steps to hatch", "%d", (r[15] + 1) * 255);
+    if (g1 != 15) {
+        dxAct = 3; dxActId = root;
+        dxAdd(cText, 0, "Egg hatches as", "%s", dexNameOf(root));
+    }
+    { int n; dxEggMoves(r, &n); dxAdd(cText, 0, "Egg moves", "%d (see EGG, TM, HM)", n); }
+    if (g1 == 15) { dxAdd(cRed, 0, "Cannot breed.", NULL); return; }
+    if (g1 == 13) { dxWrap(cDim, "Ditto breeds with any Pokemon that can have eggs (except another Ditto). The baby is the other parent's species.", 50); return; }
+    if (r[14] == 255) { dxAdd(cDim, 0, "Genderless: can only breed with a Ditto.", NULL); return; }
+    if (r[14] == 0) dxAdd(cDim, 0, "Male only: needs a female partner or a Ditto.", NULL);
+    if (r[14] == 254) dxAdd(cDim, 0, "Female only: needs a male partner or a Ditto.", NULL);
+    for (int gi = 0; gi != 2; gi++) {
+        int grp = gi ? g2 : g1;
+        if (gi && g2 == g1) break;
+        int n = 0, hdr = dxN;
+        dxAdd(cCyan, 1, dxEggName[grp], NULL);
+        for (int sp = 1; sp <= 493; sp++) {
+            const u8 *o = dxRec(sp);
+            if (sp == dxSel || o[14] == 255) continue;
+            if ((o[18] & 15) != grp && (o[19] & 15) != grp) continue;
+            if ((o[18] & 15) == 15 || (o[18] & 15) == 13) continue;
+            if (r[14] == 0 && o[14] == 0) continue;
+            if (r[14] == 254 && o[14] == 254) continue;
+            dxAct = 3; dxActId = sp;
+            dxAdd(cText, 0, dexNameOf(sp), "#%03d", sp);
+            n++;
+        }
+        if (hdr < dxN) snprintf(dxr[hdr].r, sizeof dxr[hdr].r, "%d Pokemon", n);
+    }
+}
+static unsigned char dxEff[495];
+/* how a Pokemon is obtained in HGSS: 1 wild, 2 static encounter, 4 gift, 8 in-game trade, 16 roaming, 32 event (Ranger) */
+static int dxWalkerHas(int sp) {
+    const char *nm = dexNameOf(sp);
+    if (!nm) return 0;
+    for (int c = 0; c != NUM_COURSES; c++)
+        for (int i = 0; i != courses[c].nPokemon; i++) if (!strcasecmp(courses[c].pokemon[i].name, nm)) return 1;
+    return 0;
+}
+static int dxHowBits(int sp) {
+    int b = dxWalkerHas(sp) ? 64 : 0;
+    for (int i = 0; i != NUM_MAPENC; i++) {
+        if (mapEnc[i].sp != sp) continue;
+        int m = mapEnc[i].method;
+        b |= m <= 8 ? 1 : m == 9 ? 16 : (m == 10 || m == 11 || m == 12) ? 2 : (m == 13 || m == 14) ? 4 : m == 15 ? 8 : 32;
+    }
+    return b;
+}
+static int dxOneTime(int sp) { return sp == 144 || sp == 145 || sp == 146 || sp == 150 || sp == 249 || sp == 250 || (sp >= 377 && sp <= 384); }
+static void dxBuildOther(void);
+static void dxBuild(void) {
+    dxN = 0;
+    const u8 *r = dxRec(dxSel);
+    if (!r) return;
+    if (dxPage == 0) {
+        dxAdd(cGold, 1, "POKEDEX ENTRY", NULL);
+        { const char *hg = dxFlvTxt(0, dxSel), *ss = dxFlvTxt(1, dxSel);
+          if (!hg[0]) dxAdd(cDim, 0, "(dexflv.bin is missing from the app)", NULL);
+          else if (!strcmp(hg, ss)) dxWrap(cText, hg, 52);
+          else { dxAdd(cRed, 0, "HeartGold", NULL); dxWrap(cText, hg, 52); dxAdd(cGC, 0, "SoulSilver", NULL); dxWrap(cText, ss, 52); } }
+        dxAdd(cGold, 1, "ABILITIES", NULL);
+        for (int a = 0; a != 2; a++) {
+            if (a && r[8 + a] == r[8]) continue;
+            if (r[8 + a]) { dxAct = 2; dxActId = r[8 + a]; dxAdd(cText, 0, abilityNames[r[8 + a]], a ? "ability 2" : "ability 1"); }
+        }
+        if (!r[8] && !r[9]) dxAdd(cDim, 0, "None", NULL);
+        dxAdd(cGold, 1, "BREEDING", NULL);
+        if (r[14] == 255) dxAdd(cText, 0, "Gender", "none"); else dxAdd(cText, 0, "Gender", "%d%% male  %d%% female", (254 - r[14]) * 1000 / 2540, r[14] * 1000 / 2540);
+        dxAdd(cText, 0, "Egg groups", "%s%s%s", dxEggName[r[18] & 15], r[19] != r[18] ? " / " : "", r[19] != r[18] ? dxEggName[r[19] & 15] : "");
+        dxAdd(cText, 0, "Egg steps to hatch", "%d", (r[15] + 1) * 255);
+        dxAdd(cGold, 1, "TRAINING", NULL);
+        dxAdd(cText, 0, "Catch rate", "%d", r[10]);
+        dxAdd(cText, 0, "Base friendship", "%d", r[16]);
+        dxAdd(cText, 0, "Growth rate", "%s", dxGrowName[r[17] > 5 ? 0 : r[17]]);
+        dxAdd(cText, 0, "Base experience", "%d", r[11]);
+        { int ev = dxRd16(r + 12); char s[40] = ""; for (int i = 0; i != 6; i++) if ((ev >> (2 * i)) & 3) { size_t n = strlen(s); snprintf(s + n, sizeof s - n, "%s%d %s", n ? ", " : "", (ev >> (2 * i)) & 3, dxStatName[i]); }
+          dxAdd(cText, 0, "EVs when beaten", "%s", s[0] ? s : "none"); }
+    } else if (dxPage == 1) {
+        dxBuildMatch(r);
+    } else if (dxPage == 2) {
+        int n; const u8 *p = dxLvlMoves(r, &n);
+        dxAdd(cGold, 1, "LEVEL-UP MOVES", "%d", n);
+        for (int i = 0; i != n; i++) { char pre[16]; snprintf(pre, sizeof pre, "Lv %2d  ", p[3 * i + 2]); dxMoveRow(cText, pre, dxRd16(p + 3 * i)); }
+    } else if (dxPage == 3) {
+        int n; const u8 *p = dxEggMoves(r, &n);
+        dxAdd(cGold, 1, "EGG MOVES", "%d", n);
+        for (int i = 0; i != n; i++) dxMoveRow(cText, "", dxRd16(p + 2 * i));
+        if (!n) dxAdd(cDim, 0, "None", NULL);
+        const u8 *tm = dxTmList();
+        int c = 0;
+        for (int i = 0; i != 100; i++) if ((r[24 + i / 8] >> (i % 8)) & 1) c++;
+        dxAdd(cGold, 1, "TM / HM MOVES", "%d", c);
+        for (int i = 0; i != 100; i++) if ((r[24 + i / 8] >> (i % 8)) & 1) {
+            char pre[16];
+            if (i < 92) snprintf(pre, sizeof pre, "TM%02d  ", i + 1); else snprintf(pre, sizeof pre, "HM%02d  ", i - 91);
+            dxMoveRow(cText, pre, dxRd16(tm + 2 * i));
+        }
+        if (!c) dxAdd(cDim, 0, "None", NULL);
+    } else if (dxPage == 4) {
+        dxBuildBreed(r);
+    } else if (dxPage == 5) {
+        int root = dxSel;
+        for (int g = 0; g != 8 && dxPre[root]; g++) root = dxPre[root];
+        dxAdd(cGold, 1, "EVOLUTION FAMILY", NULL);
+        dxFamily(root, 0, 0);
+        int ne; dxEvos(r, &ne);
+        if (!ne && !dxPre[dxSel]) dxAdd(cDim, 0, "Does not evolve.", NULL);
+    } else if (dxPage == 7) {
+        dxBuildOther();
+    } else {
+        int v = dxVersion(dxSel), hb = dxHowBits(dxSel), pre = dxPre[dxSel];
+        dxAdd(cGold, 1, "HOW TO GET IT IN HGSS", v == 0 ? "" : v == 3 ? "both versions" : v == 1 ? "HeartGold only" : "SoulSilver only");
+        if (hb & 1) dxAdd(cGC, 0, "Wild: it can be caught again and again.", NULL);
+        if (hb & 2) {
+            dxAdd(cGold, 0, "Static encounter: one set Pokemon, not random.", NULL);
+            dxAdd(cDim, 0, dxOneTime(dxSel) ? "  Usually a one-time catch: save before the battle." : "  Save first; a faint or a run may cost you the chance.", NULL);
+        }
+        if (hb & 4) dxAdd(cGold, 0, "Gift: handed to you, usually only once.", NULL);
+        if (hb & 8) dxAdd(cGold, 0, "In-game trade: you hand over a specific Pokemon.", NULL);
+        if (hb & 16) dxAdd(cGold, 0, "Roaming: it moves between routes (a chase).", NULL);
+        if (hb & 32) dxAdd(cGold, 0, "Event: Pokemon Ranger or a special distribution.", NULL);
+        if (hb & 64) dxAdd(cGold, 0, "Pokewalker: walk a course with it (see below).", NULL);
+        if (pre) {
+            int ne; const u8 *ev = dxEvos(dxRec(pre), &ne);
+            char tx[48] = "";
+            for (int i = 0; i != ne; i++) { if (dxRd16(ev) == dxSel) { int n = ev[2]; memcpy(tx, ev + 3, n < 47 ? (size_t)n : 47); tx[n < 47 ? n : 47] = 0; break; } ev += 3 + ev[2]; }
+            char l[56]; snprintf(l, sizeof l, "%s %s", hb ? "Also evolves from" : "Must evolve from", dexNameOf(pre));
+            dxAct = 3; dxActId = pre;
+            dxAdd(cCyan, 0, l, "%s", tx);
+        } else if (!hb) {
+            int ne; const u8 *ev = dxEvos(r, &ne);
+            if (ne && dxEff[dxSel] >= 12 && dxEff[dxSel] <= 19) { char l[56]; snprintf(l, sizeof l, "Breed: hatch from an Egg of %s", dexNameOf(dxRd16(ev))); dxAct = 3; dxActId = dxRd16(ev); dxAdd(cCyan, 0, l, NULL); }
+        }
+        int found = 0;
+        for (int li = 0; li != NUM_MAPLOC; li++) {
+            const MapLoc *L = &mapLoc[li];
+            int any = 0;
+            for (int i = L->first; i != L->first + L->n; i++) {
+                const MapEnc *e = &mapEnc[i];
+                if (e->sp != dxSel) continue;
+                if (!any) { dxAdd(cCyan, 1, L->name, NULL); any = 1; }
+                int ver = e->vt & 3, tm = e->vt >> 2;
+                char x[80] = "";
+                if (tm != 7 && tm) snprintf(x, sizeof x, "%s%s%s", (tm & 1) ? "Morn " : "", (tm & 2) ? "Day " : "", (tm & 4) ? "Night " : "");
+                if (e->cond) { size_t n = strlen(x); snprintf(x + n, sizeof x - n, "%s", mapCondName[e->cond]); }
+                if (ver && ver != 3) { size_t n = strlen(x); snprintf(x + n, sizeof x - n, "%s%s only", n ? " " : "", ver == 1 ? "HG" : "SS"); }
+                char l[56], rt[40];
+                snprintf(l, sizeof l, "%s%s%s", e->area ? mapAreaName[e->area] : "", e->area ? ": " : "", mapMethodName[e->method]);
+                if (e->method >= 10) snprintf(rt, sizeof rt, e->lo == e->hi ? "Lv %d" : "Lv %d-%d", e->lo, e->hi);
+                else if (e->lo == e->hi) snprintf(rt, sizeof rt, "Lv %d %d%%", e->lo, e->rate);
+                else snprintf(rt, sizeof rt, "Lv %d-%d %d%%", e->lo, e->hi, e->rate);
+                dxAdd(cText, 0, l, "%s", rt);
+                if (x[0]) { char y[60]; snprintf(y, sizeof y, "    %s", x); dxAdd(cDim, 0, y, NULL); }
+                found++;
+            }
+        }
+        {
+            const char *nm = dexNameOf(dxSel);
+            for (int c = 0; nm && c != NUM_COURSES; c++) for (int i = 0; i != courses[c].nPokemon; i++) {
+                const Entry *en = &courses[c].pokemon[i];
+                if (strcasecmp(en->name, nm)) continue;
+                dxAdd(cCyan, 1, courses[c].name, "Pokewalker");
+                char l[56], rt[40];
+                if (en->steps) snprintf(l, sizeof l, "Lv %d, needs %d steps", en->level, en->steps); else snprintf(l, sizeof l, "Lv %d, no step minimum", en->level);
+                snprintf(rt, sizeof rt, "%d%%", en->weight);
+                dxAdd(cText, 0, l, "%s", rt);
+                found++;
+            }
+        }
+        if (!found && !pre && !(dxEff[dxSel] >= 12 && dxEff[dxSel] <= 19)) {
+            dxAdd(cRed, 0, "Not available in HGSS by itself.", NULL);
+            dxAdd(cDim, 0, "See OTHER GAMES (L/R) for where else to get it.", NULL);
+        }
+    }
+    dxCurFix();
+}
+/* where else a Pokemon can be had: Platinum, Emerald, FireRed / LeafGreen, one-off gifts and events (romfs/dexobt.bin) */
+#ifndef DEXOBT_FILE
+#define DEXOBT_FILE "romfs:/dexobt.bin"
+#endif
+static u8 *dxObt = NULL;
+static const u8 *dxLocStr[600];
+static const u8 *dxObtBody = NULL, *dxObtOff = NULL;
+static int dxObtN = 0, dxSortMode = 0;
+static const char *const dxGameName[5] = { "Platinum", "Emerald", "FireRed", "LeafGreen", "Event" };
+static const char *const dxGameShort[5] = { "Pt", "E", "FR", "LG", "Ev" };
+static const char *const dxObtMeth[14] = { "Grass", "Grass (day)", "Grass (night)", "Swarm", "PokeRadar", "Surf", "Old Rod", "Good Rod", "Super Rod", "Rock Smash", "Honey Tree", "Trophy Garden", "Great Marsh", "" };
+static int dxEntryEffort(int g, int m) {
+    static const unsigned char mc[14] = { 0, 1, 1, 3, 3, 1, 2, 2, 2, 2, 3, 3, 2, 2 };
+    int base = g == 0 ? 20 : g == 4 ? 70 : 30;
+    return base + mc[m > 13 ? 13 : m];
+}
+static const u8 *dxObtList(int sp, int *n) {
+    const u8 *o = dxObtOff + 4 * (sp - 1);
+    const u8 *p = dxObtBody + (o[0] | (o[1] << 8) | (o[2] << 16) | ((size_t)o[3] << 24));
+    *n = p[0] | (p[1] << 8);
+    return p + 2;
+}
+static void dxObtLoad(void) {
+    FILE *f = fopen(DEXOBT_FILE, "rb");
+    if (!f) return;
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    u8 *b = (u8 *)malloc((size_t)n);
+    if (!b || fread(b, 1, (size_t)n, f) != (size_t)n || memcmp(b, "DOB1", 4) != 0) { fclose(f); free(b); return; }
+    fclose(f);
+    int nl = b[4] | (b[5] << 8);
+    u32 sl = (u32)(b[6] | (b[7] << 8) | (b[8] << 16) | ((u32)b[9] << 24));
+    if (nl > 600) { free(b); return; }
+    const u8 *p = b + 10;
+    for (int i = 0; i != nl; i++) { dxLocStr[i] = p; p += 1 + p[0]; }
+    dxObtOff = b + 10 + sl; dxObtBody = dxObtOff + 4 * 493; dxObt = b; dxObtN = nl;
+}
+static void dxEffort(void) {
+    for (int i = 0; i != 495; i++) dxEff[i] = 255;
+    for (int i = 0; i != NUM_MAPENC; i++) if (mapEnc[i].sp >= 1 && mapEnc[i].sp <= 493) dxEff[mapEnc[i].sp] = 10;
+    for (int sp = 1; sp <= 493; sp++) if (dxEff[sp] > 11 && dxWalkerHas(sp)) dxEff[sp] = 11;
+    if (dxObt) for (int sp = 1; sp <= 493; sp++) {
+        int n; const u8 *e = dxObtList(sp, &n);
+        for (int i = 0; i != n; i++) { int ef = dxEntryEffort(e[6 * i], e[6 * i + 1]); if (ef < dxEff[sp]) dxEff[sp] = (unsigned char)ef; }
+    }
+    for (int pass = 0; pass != 8; pass++) {
+        for (int sp = 1; sp <= 493; sp++) {
+            if (dxEff[sp] == 255) continue;
+            int ne; const u8 *e = dxEvos(dxRec(sp), &ne);
+            for (int i = 0; i != ne; i++) {
+                int t = dxRd16(e);
+                if (t >= 1 && t <= 493) { int c = dxEff[sp] + 2 + (!strncmp((const char *)e + 3, "Trade", 5) ? 3 : 0); if (c < dxEff[t]) dxEff[t] = (unsigned char)(c > 254 ? 254 : c); }
+                e += 3 + e[2];
+            }
+        }
+        for (int sp = 1; sp <= 493; sp++) {          /* a baby is bred from its evolved form */
+            if (dxPre[sp]) continue;
+            int ne; const u8 *e = dxEvos(dxRec(sp), &ne);
+            for (int i = 0; i != ne; i++) { int t = dxRd16(e); if (t >= 1 && t <= 493 && dxEff[t] != 255 && dxEff[t] + 3 < dxEff[sp] && dxEff[sp] > 10) dxEff[sp] = (unsigned char)(dxEff[t] + 3); e += 3 + e[2]; }
+        }
+    }
+}
+static const char *dxEffortLabel(int e) {
+    return e <= 12 ? "this game" : e <= 19 ? "this game (evolve or breed)" : e <= 29 ? "Platinum, then trade" : e <= 39 ? "GBA game, Pal Park, then trade" : e <= 69 ? "other game" : e < 255 ? "event only" : "unknown";
+}
+static const char *dxHowLabel(int sp) {
+    int b = dxHowBits(sp), e = dxEff[sp];
+    if (b & 1) return "Wild in HGSS";
+    if (b & 2) return dxOneTime(sp) ? "Static encounter (one chance)" : "Static encounter";
+    if (b & 4) return "Gift";
+    if (b & 8) return "In-game trade";
+    if (b & 16) return "Roaming";
+    if (b & 32) return "Event (Ranger)";
+    if (b & 64) return "Pokewalker course";
+    if (dxPre[sp] && e <= 19) return "Must evolve";
+    if (e >= 12 && e <= 19) return "Breed from an Egg";
+    return dxEffortLabel(e);
+}
+typedef struct { int ef, g, m, lo, hi, loc; } DxSrc;
+static int dxCmp0(const void *a, const void *b) { const DxSrc *x = a, *y = b; return x->g != y->g ? x->g - y->g : x->m != y->m ? x->m - y->m : x->loc - y->loc; }
+static int dxCmp1(const void *a, const void *b) { const DxSrc *x = a, *y = b; return x->ef != y->ef ? x->ef - y->ef : x->g != y->g ? x->g - y->g : x->loc - y->loc; }
+static void dxBuildOther(void) {
+    char l[128];
+    int e = dxEff[dxSel];
+    dxAdd(cGold, 1, "EASIEST WAY TO GET IT", NULL);
+    dxAdd(e <= 19 ? cGC : e >= 70 ? cRed : cText, 0, dxHowLabel(dxSel), NULL);
+    if (dxEff[dxSel] <= 10) dxAdd(cDim, 0, "See WHERE (HGSS) for the places and how.", NULL);
+    int pre = dxPre[dxSel];
+    if (pre) {
+        int ne; const u8 *ev = dxEvos(dxRec(pre), &ne);
+        for (int i = 0; i != ne; i++) {
+            if (dxRd16(ev) == dxSel) { char tx[48]; int n = ev[2]; memcpy(tx, ev + 3, n < 47 ? n : 47); tx[n < 47 ? n : 47] = 0; snprintf(l, sizeof l, "Evolve %s: %s", dexNameOf(pre), tx); dxAdd(cText, 0, l, NULL); }
+            ev += 3 + ev[2];
+        }
+    } else {
+        int ne; const u8 *ev = dxEvos(dxRec(dxSel), &ne);
+        if (ne && dxEff[dxSel] > 10 && dxEff[dxSel] < 255) { int t = dxRd16(ev); snprintf(l, sizeof l, "Hatch from an Egg of %s", dexNameOf(t)); dxAdd(cText, 0, l, NULL); }
+    }
+    DxSrc src[200]; int ns = 0, n = 0;
+    if (dxObt) {
+        const u8 *p = dxObtList(dxSel, &n);
+        for (int i = 0; i != n && ns < 200; i++) { src[ns].g = p[6 * i]; src[ns].m = p[6 * i + 1]; src[ns].lo = p[6 * i + 2]; src[ns].hi = p[6 * i + 3]; src[ns].loc = dxRd16(p + 6 * i + 4); src[ns].ef = dxEntryEffort(src[ns].g, src[ns].m); ns++; }
+    }
+    qsort(src, (size_t)ns, sizeof src[0], dxSortMode ? dxCmp1 : dxCmp0);
+    dxAdd(cGold, 1, dxSortMode ? "OTHER GAMES: least effort first (X: by game)" : "OTHER GAMES: by game (X: least effort)", NULL);
+    if (!ns) dxAdd(cDim, 0, "Not found in the games checked.", NULL);
+    int lastg = -1;
+    for (int i = 0; i != ns; i++) {
+        const DxSrc *s = &src[i];
+        if (!dxSortMode && s->g != lastg) { dxAdd(cCyan, 1, dxGameName[s->g], s->g == 0 ? "trade to HGSS" : s->g == 4 ? "" : "Pal Park, then trade"); lastg = s->g; }
+        const u8 *loc = dxLocStr[s->loc];
+        char nm[80]; memcpy(nm, loc + 1, loc[0] < 79 ? loc[0] : 79); nm[loc[0] < 79 ? loc[0] : 79] = 0;
+        char rt[40];
+        if (s->m == 13) rt[0] = 0;
+        else if (s->lo && s->lo != s->hi) snprintf(rt, sizeof rt, "%s Lv %d-%d", dxObtMeth[s->m], s->lo, s->hi);
+        else if (s->lo) snprintf(rt, sizeof rt, "%s Lv %d", dxObtMeth[s->m], s->lo);
+        else snprintf(rt, sizeof rt, "%s", dxObtMeth[s->m]);
+        if (dxSortMode) snprintf(l, sizeof l, "[%s] %s", dxGameShort[s->g], nm); else snprintf(l, sizeof l, "%s", nm);
+        dxAdd(s->g == 4 ? cRed : cText, 0, l, "%s", rt);
+    }
+}
+/* ================= Pokedex engine: list, filters, marks, Move Dex, Ability Dex and the save-data features ================= */
+static const char *const dxPageName[8] = { "INFO", "MATCHUPS", "LEVEL UP", "EGG, TM, HM", "BREEDING", "EVOLUTION", "WHERE (HGSS)", "OTHER GAMES" };
+#define DX_NP 8
+static const unsigned short dxJoSp[256] = {152,153,154,155,156,157,158,159,160,16,17,18,21,22,163,164,19,20,161,162,172,25,26,10,11,12,13,14,15,165,166,167,168,74,75,76,41,42,169,173,35,36,174,39,40,175,176,27,28,23,24,206,179,180,181,194,195,92,93,94,201,95,208,69,70,71,187,188,189,46,47,60,61,62,186,129,130,118,119,79,80,199,43,44,45,182,96,97,63,64,65,132,204,205,29,30,31,32,33,34,193,469,191,192,102,103,185,202,48,49,123,212,127,214,109,110,88,89,81,82,100,101,190,424,209,210,37,38,58,59,234,183,184,50,51,56,57,52,53,54,55,66,67,68,236,106,107,237,203,128,241,240,126,238,124,239,125,122,235,83,177,178,211,72,73,98,99,213,120,121,90,91,222,223,224,170,171,86,87,108,463,114,465,133,134,135,136,196,197,116,117,230,207,225,220,221,473,216,217,231,232,226,227,84,85,77,78,104,105,115,111,112,198,228,229,218,219,215,200,137,233,113,242,131,138,139,140,141,142,143,1,2,3,4,5,6,7,8,9,144,145,146,243,244,245,147,148,149,246,247,248,249,250,150,151,251};
+static int dxRegion = 0;   /* 0 National dex, 1 HGSS (Johto) dex */
+static short dxJoNo[494];
+static int dxCount(void) { return dxRegion ? 256 : 493; }
+static int dxSpAt(int pos) { return dxRegion ? dxJoSp[pos - 1] : pos; }
+static int dxPosOf(int sp) {
+    if (!dxRegion) return sp;
+    if (!dxJoNo[151] && !dxJoNo[1]) for (int i = 0; i != 256; i++) dxJoNo[dxJoSp[i]] = (short)(i + 1);
+    return dxJoNo[sp];
+}
+static int dxNo(int sp) { return dxRegion ? dxPosOf(sp) : sp; }
+static short dxList[500];
+static int dxLN = 0;
+static char dxTopL[8][90];
+static int dxTopN = 0;
+static void dxTop(const char *fmt, ...) {
+    if (dxTopN >= 8) return;
+    va_list ap; va_start(ap, fmt); vsnprintf(dxTopL[dxTopN++], sizeof dxTopL[0], fmt, ap); va_end(ap);
+}
+/* ---- marks (checklist) and settings ---- */
+#define DX_MARKS SAVE_DIR "/dexmarks.cfg"
+static u8 dxMark[494];            /* bit 0 want to catch, bit 1 on my team */
+static int dxMyVer = 0;           /* 0 either, 1 HeartGold, 2 SoulSilver */
+static int dxMarksLoaded = 0;
+static void dxMarksLoad(void) {
+    if (dxMarksLoaded) return;
+    dxMarksLoaded = 1;
+    FILE *f = fopen(DX_MARKS, "rb");
+    if (!f) return;
+    int v = fgetc(f);
+    if (v >= 0 && v <= 2) dxMyVer = v;
+    if (fread(dxMark + 1, 1, 493, f) != 493) memset(dxMark, 0, sizeof dxMark);
+    for (int i = 0; i != 494; i++) dxMark[i] &= 3;
+    fclose(f);
+}
+static void dxMarksSave(void) {
+    FILE *f = fopen(DX_MARKS, "wb");
+    if (!f) return;
+    fputc(dxMyVer, f); fwrite(dxMark + 1, 1, 493, f); fclose(f);
+}
+static int dxCaught(int sp) { if (!svGen || sp < 1 || sp > 493) return 0; int i = sp - 1; return (svGen[HG_DEX + 4 + (i >> 3)] >> (i & 7)) & 1; }
+static int dxSeen(int sp) { if (!svGen || sp < 1 || sp > 493) return 0; int i = sp - 1; return (svGen[HG_DEX + 4 + 0x40 + (i >> 3)] >> (i & 7)) & 1; }
+static const char *const dxFiltName[29] = { "All", "Normal", "Fighting", "Flying", "Poison", "Ground", "Rock", "Bug", "Ghost", "Steel", "Fire", "Water", "Grass", "Electric", "Psychic", "Ice", "Dragon", "Dark",
+    "HeartGold exclusives", "SoulSilver exclusives", "Wild in HGSS", "Not found in HGSS", "Want to catch", "On my team",
+    "Not caught", "Caught", "Seen, not caught", "Catchable now", "Needs evolve or trade" };
+static int dxFiltCount(void) { return dxSave ? 29 : 24; }
+/* is this Pokemon found in the wild of my version (any time, any place)? */
+static int dxWildMine(int sp) {
+    for (int i = 0; i != NUM_MAPENC; i++) {
+        if (mapEnc[i].sp != sp) continue;
+        int v = mapEnc[i].vt & 3;
+        if (!dxMyVer || !v || v == dxMyVer) return 1;
+    }
+    return 0;
+}
+/* can it be caught right now: version, time of day, badges (Kanto after 8 badges, Surf after the Fog Badge) */
+static int dxCatchNow(int sp) {
+    if (!svGen) return 0;
+    int jb = svGen[0x7E], nb = 0;
+    for (int i = 0; i != 8; i++) nb += (jb >> i) & 1;
+    int band = todNow(), bit = band == 1 ? 1 : band == 4 ? 4 : 2;
+    for (int li = 0; li != NUM_MAPLOC; li++) {
+        const MapLoc *L = &mapLoc[li];
+        if (L->region && nb < 8) continue;
+        for (int i = L->first; i != L->first + L->n; i++) {
+            const MapEnc *e = &mapEnc[i];
+            if (e->sp != sp || e->cond) continue;
+            int v = e->vt & 3, tm = e->vt >> 2;
+            if (dxMyVer && v && v != dxMyVer) continue;
+            if (tm && tm != 7 && !(tm & bit)) continue;
+            if (e->method == 1 && !((jb >> 3) & 1)) continue;
+            return 1;
+        }
+    }
+    return 0;
+}
+/* what a Pokemon the save has not caught needs: 0 nothing special (catch it), 1 evolve now, 2 trade-evolve now, 3 get the earlier stage first, 4 trade from the other version, 5 breed, 6 other game or event */
+static int dxNeedCat(int sp) {
+    if (dxCaught(sp) || dxWildMine(sp)) return 0;
+    int pre = dxPre[sp];
+    if (pre) {
+        if (!dxCaught(pre)) return 3;
+        int ne; const u8 *e = dxEvos(dxRec(pre), &ne);
+        for (int i = 0; i != ne; i++) { if (dxRd16(e) == sp) return !strncmp((const char *)e + 3, "Trade", 5) ? 2 : 1; e += 3 + e[2]; }
+        return 1;
+    }
+    if (dxVersion(sp) != 0) return 4;
+    return dxEff[sp] >= 12 && dxEff[sp] <= 19 ? 5 : 6;
+}
+static int dxPass(int sp) {
+    int f = dxFilt;
+    if (f == 0) return 1;
+    const u8 *r = dxRec(sp);
+    if (f <= 17) { int t = dxAtkTypes[f - 1]; return r[6] == t || r[7] == t; }
+    switch (f) {
+        case 18: return dxVersion(sp) == 1;
+        case 19: return dxVersion(sp) == 2;
+        case 20: return dxVersion(sp) != 0;
+        case 21: return dxVersion(sp) == 0;
+        case 22: return dxMark[sp] & 1;
+        case 23: return dxMark[sp] & 2;
+        case 24: return !dxCaught(sp);
+        case 25: return dxCaught(sp);
+        case 26: return dxSeen(sp) && !dxCaught(sp);
+        case 27: return !dxCaught(sp) && dxCatchNow(sp);
+        case 28: { int c = dxNeedCat(sp); return c >= 1 && c <= 4; }
+        default: return 1;
+    }
+}
+static void dxRebuildList(void) {
+    dxLN = 0;
+    for (int pos = 1; pos <= dxCount(); pos++) { int sp = dxSpAt(pos); if (dxPass(sp)) dxList[dxLN++] = (short)sp; }
+}
+static int dxIdx(int sp) { for (int i = 0; i != dxLN; i++) if (dxList[i] == sp) return i + 1; return 0; }
+static void dxListFix(void) {
+    int pos = dxIdx(dxSel);
+    if (!pos) { if (dxLN) { dxSel = dxList[0]; pos = 1; } else pos = 1; }
+    if (pos < dxScr) dxScr = pos;
+    if (pos >= dxScr + 11) dxScr = pos - 10;
+    if (dxScr < 1) dxScr = 1;
+}
+/* ---- navigation stack ---- */
+typedef struct { short aux, id, cur, scr, sel, detail, page, pgscr, lscr; } DxNav;
+static DxNav dxStk[8];
+static int dxSP = 0;
+static void dxBuildAux(void);
+static void dxPush(void) {
+    if (dxSP == 8) { memmove(dxStk, dxStk + 1, 7 * sizeof dxStk[0]); dxSP = 7; }
+    DxNav *n = &dxStk[dxSP++];
+    n->aux = (short)dxAux; n->id = (short)dxAuxId; n->cur = (short)dxCur; n->scr = (short)dxPgScr; n->sel = (short)dxSel;
+    n->detail = (short)dxDetail; n->page = (short)dxPage; n->pgscr = (short)dxPgScr; n->lscr = (short)dxScr;
+}
+static void dxPop(void) {
+    if (!dxSP) return;
+    DxNav *n = &dxStk[--dxSP];
+    dxAux = n->aux; dxAuxId = n->id; dxSel = n->sel; dxDetail = n->detail; dxPage = n->page; dxScr = n->lscr;
+    dxCur = n->cur; dxPgScr = n->scr;
+    if (dxAux) dxBuildAux(); else if (dxDetail) dxBuild();
+}
+static void dxGo(int aux, int id) { dxPush(); dxAux = aux; dxAuxId = id; dxCur = 0; dxPgScr = 0; dxBuildAux(); }
+static void dxGoSp(int sp) { dxPush(); dxAux = 0; dxSel = sp; dxSlot = 0; dxDetail = 1; dxPage = 0; dxCur = 0; dxPgScr = 0; dxBuild(); }
+static void dxApplyFilter(int f) {
+    dxSP = 0; dxAux = 0; dxDetail = 0; dxFilt = f;
+    dxRebuildList();
+    dxScr = 1;
+    if (dxLN) dxSel = dxList[0];
+    dxListFix();
+}
+static void dxCurFix(void) {
+    if (dxCur >= dxN) dxCur = dxN - 1;
+    if (dxCur < 0) dxCur = 0;
+    if (dxCur < dxPgScr) dxPgScr = dxCur;
+    if (dxCur >= dxPgScr + 11) dxPgScr = dxCur - 10;
+    int mx = dxN > 11 ? dxN - 11 : 0;
+    if (dxPgScr > mx) dxPgScr = mx;
+    if (dxPgScr < 0) dxPgScr = 0;
+}
+/* ---- party and boxes: what the save really holds ---- */
+static void dxOwned(u8 *own) {
+    memset(own, 0, 494);
+    if (!svGen) return;
+    int n = svGen[0x94]; if (n > 6) n = 6;
+    for (int i = 0; i != n; i++) { Mon m; if (pk4Decode(svGen + 0x98 + 236 * i, 1, &m) && !m.egg && m.species >= 1 && m.species <= 493) own[m.species] = (u8)(own[m.species] < 250 ? own[m.species] + 1 : 250); }
+    if (svBoxOk && svSto) for (int b = 0; b != 18; b++) for (int s = 0; s != 30; s++) { Mon m; if (pk4Decode(svSto + b * 0x1000 + s * 136, 0, &m) && !m.egg && m.species >= 1 && m.species <= 493) own[m.species] = (u8)(own[m.species] < 250 ? own[m.species] + 1 : 250); }
+}
+/* ---- search by typing ---- */
+static int dxAskText(const char *hint, char *buf, size_t n) {
+    SwkbdState kb;
+    swkbdInit(&kb, SWKBD_TYPE_WESTERN, 2, (int)n - 1);
+    swkbdSetHintText(&kb, hint);
+    swkbdSetValidation(&kb, SWKBD_NOTEMPTY_NOTBLANK, 0, 0);
+    buf[0] = 0;
+    return swkbdInputText(&kb, buf, n) == SWKBD_BUTTON_CONFIRM && buf[0];
+}
+static int dxNameMatch(const char *nm, const char *q) {   /* 2 starts with, 1 contains, 0 no */
+    size_t n = strlen(q);
+    if (!strncasecmp(nm, q, n)) return 2;
+    for (const char *p = nm; *p; p++) if (!strncasecmp(p, q, n)) return 1;
+    return 0;
+}
+static int dxFindSpecies(const char *q) {
+    int best = 0, bs = 0;
+    for (int sp = 1; sp <= 493; sp++) { int m = dxNameMatch(dexNameOf(sp), q); if (m > bs) { bs = m; best = sp; if (m == 2) break; } }
+    return best;
+}
+static void dxSearchSpecies(const char *q) {
+    int sp = dxFindSpecies(q);
+    if (!sp) return;
+    if (!dxIdx(sp)) { dxFilt = 0; dxRebuildList(); }
+    dxSel = sp; dxSlot = 0; dxScr = 1; dxListFix();
+}
+/* ---- move and ability ordering ---- */
+static short dxMvOrd[467], dxAbOrd[123];
+static int dxOrdDone = 0;
+static int dxCmpMv(const void *a, const void *b) { return strcasecmp(moveNames[*(const short *)a], moveNames[*(const short *)b]); }
+static int dxCmpAb(const void *a, const void *b) { return strcasecmp(abilityNames[*(const short *)a], abilityNames[*(const short *)b]); }
+static void dxOrdInit(void) {
+    if (dxOrdDone) return;
+    dxOrdDone = 1;
+    for (int i = 0; i != 467; i++) dxMvOrd[i] = (short)(i + 1);
+    for (int i = 0; i != 123; i++) dxAbOrd[i] = (short)(i + 1);
+    qsort(dxMvOrd, 467, sizeof dxMvOrd[0], dxCmpMv);
+    qsort(dxAbOrd, 123, sizeof dxAbOrd[0], dxCmpAb);
+}
+static void dxMvStats(char *o, size_t n, int mv) {
+    const u8 *m = dxMoveTab() + 5 * mv;
+    char pw[8], ac[8];
+    if (m[2]) snprintf(pw, sizeof pw, "%d", m[2]); else snprintf(pw, sizeof pw, "-");
+    if (m[3]) snprintf(ac, sizeof ac, "%d", m[3]); else snprintf(ac, sizeof ac, "-");
+    snprintf(o, n, "%s %s %s %s %dpp", dxTypeName[m[0] > 17 ? 9 : m[0]], dxCatName[m[1] > 2 ? 2 : m[1]], pw, ac, m[4]);
+}
+/* ---- aux pages ---- */
+static char dxAuxTitle[48];
+static void dxBuildMenu(void) {
+    snprintf(dxAuxTitle, sizeof dxAuxTitle, "POKEDEX MENU");
+    int sp = dxSel;
+    dxAct = 10; dxAdd(cText, 0, "Search by name", NULL);
+    dxAct = 11; dxAdd(cText, 0, "Filter the list", "%s", dxFiltName[dxFilt]);
+    dxAct = 12; dxAdd(cText, 0, (dxMark[sp] & 1) ? "Remove from the catch checklist" : "Add to the catch checklist", "%s", dexNameOf(sp));
+    dxAct = 13; dxAdd(cText, 0, (dxMark[sp] & 2) ? "Take off my team" : "Put on my team", "%s", dexNameOf(sp));
+    dxAct = 14; dxAdd(cText, 0, "Move Dex", NULL);
+    dxAct = 15; dxAdd(cText, 0, "Ability Dex", NULL);
+    dxAct = 16; dxAdd(cText, 0, "Catch checklist", NULL);
+    dxAct = 17; dxAdd(cText, 0, "My game version", "%s", dxMyVer == 1 ? "HeartGold" : dxMyVer == 2 ? "SoulSilver" : "not set");
+    if (dxSave) {
+        dxAct = 18; dxAdd(cGC, 0, "Completion", NULL);
+        dxAct = 19; dxAdd(cGC, 0, "What can I catch now", NULL);
+        dxAct = 20; dxAdd(cGC, 0, "Needed from trade or evolution", NULL);
+        dxAct = 21; dxAdd(cGC, 0, "Living Dex guide", NULL);
+    }
+}
+static void dxBuildFilterMenu(void) {
+    snprintf(dxAuxTitle, sizeof dxAuxTitle, "FILTER");
+    for (int f = 0; f != dxFiltCount(); f++) { dxAct = 40 + f; dxAdd(f == dxFilt ? cGold : cText, 0, dxFiltName[f], f == dxFilt ? "(on)" : NULL); }
+}
+static void dxBuildMoveList(void) {
+    dxOrdInit();
+    int n = 0;
+    for (int i = 0; i != 467; i++) {
+        int mv = dxMvOrd[i];
+        const u8 *m = dxMoveTab() + 5 * mv;
+        if (dxMvType >= 0 && m[0] != dxMvType) continue;
+        char st[40]; dxMvStats(st, sizeof st, mv);
+        dxAct = 1; dxActId = mv; dxAdd(cText, 0, moveNames[mv], "%s", st);
+        n++;
+    }
+    snprintf(dxAuxTitle, sizeof dxAuxTitle, "MOVE DEX: %s (%d)", dxMvType < 0 ? "all" : dxTypeName[dxMvType], n);
+}
+static void dxBuildAbilList(void) {
+    dxOrdInit();
+    for (int i = 0; i != 123; i++) { int a = dxAbOrd[i]; dxAct = 2; dxActId = a; dxAdd(cText, 0, abilityNames[a], NULL); }
+    snprintf(dxAuxTitle, sizeof dxAuxTitle, "ABILITY DEX (123)");
+}
+static void dxBuildMoveDet(int mv) {
+    if (mv < 1 || mv > 467) return;
+    const u8 *m = dxMoveTab() + 5 * mv;
+    snprintf(dxAuxTitle, sizeof dxAuxTitle, "%s", moveNames[mv]);
+    dxTopN = 0;
+    dxTop("%s", moveNames[mv]);
+    dxTop("Type: %s     Category: %s", dxTypeName[m[0] > 17 ? 9 : m[0]], m[1] == 0 ? "Physical" : m[1] == 1 ? "Special" : "Status");
+    { char pw[8], ac[8]; if (m[2]) snprintf(pw, sizeof pw, "%d", m[2]); else snprintf(pw, sizeof pw, "-"); if (m[3]) snprintf(ac, sizeof ac, "%d", m[3]); else snprintf(ac, sizeof ac, "-");
+      dxTop("Power: %s     Accuracy: %s     PP: %d", pw, ac, m[4]); }
+    dxAdd(cGold, 1, "DESCRIPTION", NULL);
+    dxWrap(cText, dxFlvTxt(2, mv), 52);
+    const u8 *tm = dxTmList();
+    int tmi = -1;
+    for (int i = 0; i != 100; i++) if (dxRd16(tm + 2 * i) == mv) tmi = i;
+    if (tmi >= 0) { char t[24]; if (tmi < 92) snprintf(t, sizeof t, "TM%02d", tmi + 1); else snprintf(t, sizeof t, "HM%02d", tmi - 91); dxAdd(cText, 0, "Taught by", "%s", t); }
+    for (int pass = 0; pass != 3; pass++) {
+        int hdr = dxN, n = 0;
+        dxAdd(cGold, 1, pass == 0 ? "LEARNED BY LEVEL UP" : pass == 1 ? "LEARNED BY TM / HM" : "LEARNED BY BREEDING (EGG MOVE)", NULL);
+        for (int sp = 1; sp <= 493; sp++) {
+            const u8 *r = dxRec(sp);
+            char rt[40] = "";
+            int has = 0;
+            if (pass == 0) { int c; const u8 *p = dxLvlMoves(r, &c); for (int i = 0; i != c; i++) if (dxRd16(p + 3 * i) == mv) { size_t k = strlen(rt); snprintf(rt + k, sizeof rt - k, "%sLv %d", k ? ", " : "", p[3 * i + 2]); has = 1; } }
+            else if (pass == 1) { if (tmi >= 0 && ((r[24 + tmi / 8] >> (tmi % 8)) & 1)) has = 1; }
+            else { int c; const u8 *p = dxEggMoves(r, &c); for (int i = 0; i != c; i++) if (dxRd16(p + 2 * i) == mv) has = 1; }
+            if (!has) continue;
+            char l[56]; snprintf(l, sizeof l, "#%03d  %s", sp, dexNameOf(sp));
+            dxAct = 3; dxActId = sp;
+            dxAdd(dxSave && dxCaught(sp) ? cGC : cText, 0, l, "%s", rt);
+            n++;
+        }
+        if (!n) { dxN = hdr; continue; }
+        snprintf(dxr[hdr].r, sizeof dxr[hdr].r, "%d", n);
+    }
+}
+static void dxBuildAbilDet(int ab) {
+    if (ab < 1 || ab > 123) return;
+    snprintf(dxAuxTitle, sizeof dxAuxTitle, "%s", abilityNames[ab]);
+    dxTopN = 0;
+    dxTop("%s", abilityNames[ab]);
+    dxAdd(cGold, 1, "DESCRIPTION", NULL);
+    dxWrap(cText, dxFlvTxt(3, ab), 52);
+    int hdr = dxN, n = 0;
+    dxAdd(cGold, 1, "POKEMON WITH THIS ABILITY", NULL);
+    for (int sp = 1; sp <= 493; sp++) {
+        const u8 *r = dxRec(sp);
+        if (r[8] != ab && r[9] != ab) continue;
+        char l[56]; snprintf(l, sizeof l, "#%03d  %s", sp, dexNameOf(sp));
+        dxAct = 3; dxActId = sp;
+        dxAdd(dxSave && dxCaught(sp) ? cGC : cText, 0, l, "%s", r[8] == ab && r[9] == ab ? "both" : r[8] == ab ? "ability 1" : "ability 2");
+        n++;
+    }
+    snprintf(dxr[hdr].r, sizeof dxr[hdr].r, "%d", n);
+}
+static void dxBuildChecklist(void) {
+    snprintf(dxAuxTitle, sizeof dxAuxTitle, "CATCH CHECKLIST");
+    int want = 0, done = 0;
+    for (int sp = 1; sp <= 493; sp++) if (dxMark[sp] & 1) { want++; if (dxCaught(sp)) done++; }
+    dxTopN = 0;
+    dxTop("Catch checklist");
+    dxTop("%d on the list%s", want, dxSave ? "" : "");
+    if (dxSave) dxTop("%d caught, %d still to find", done, want - done);
+    dxTop("Add Pokemon with SELECT on the list or a page.");
+    if (!want) { dxAdd(cDim, 0, "Nothing on the list yet.", NULL); dxAdd(cDim, 0, "Press SELECT on a Pokemon, then Add to the checklist.", NULL); return; }
+    static u8 shown[494];
+    memset(shown, 0, sizeof shown);
+    for (int li = 0; li != NUM_MAPLOC; li++) {
+        const MapLoc *L = &mapLoc[li];
+        int hdr = -1;
+        for (int sp = 1; sp <= 493; sp++) {
+            if (!(dxMark[sp] & 1) || (dxSave && dxCaught(sp))) continue;
+            for (int i = L->first; i != L->first + L->n; i++) {
+                const MapEnc *e = &mapEnc[i];
+                if (e->sp != sp) continue;
+                if (hdr < 0) { hdr = dxN; dxAdd(cCyan, 1, L->name, NULL); }
+                char l[56]; snprintf(l, sizeof l, "%s%s", dexNameOf(sp), (e->vt & 3) == 1 ? " (HG)" : (e->vt & 3) == 2 ? " (SS)" : "");
+                dxAct = 3; dxActId = sp;
+                dxAdd(cText, 0, l, "%s", mapMethodName[e->method]);
+                shown[sp] = 1;
+                break;
+            }
+        }
+    }
+    int hdr = -1;
+    for (int sp = 1; sp <= 493; sp++) {
+        if (!(dxMark[sp] & 1) || shown[sp] || (dxSave && dxCaught(sp))) continue;
+        if (hdr < 0) { hdr = dxN; dxAdd(cCyan, 1, "Not found in the wild in HGSS", NULL); }
+        dxAct = 3; dxActId = sp;
+        dxAdd(cText, 0, dexNameOf(sp), "%s", dxHowLabel(sp));
+    }
+    if (dxSave && done) {
+        dxAdd(cGold, 1, "ALREADY CAUGHT", "%d", done);
+        for (int sp = 1; sp <= 493; sp++) if ((dxMark[sp] & 1) && dxCaught(sp)) { dxAct = 3; dxActId = sp; dxAdd(cGC, 0, dexNameOf(sp), "caught"); }
+    }
+}
+static void dxBuildCompletion(void) {
+    snprintf(dxAuxTitle, sizeof dxAuxTitle, "COMPLETION");
+    int cj = 0, sj = 0, cn = 0, sn = 0;
+    for (int sp = 1; sp <= 493; sp++) { int c = dxCaught(sp), s = dxSeen(sp) || c; cn += c; sn += s; }
+    for (int i = 0; i != 256; i++) { int sp = dxJoSp[i], c = dxCaught(sp); cj += c; sj += dxSeen(sp) || c; }
+    dxTopN = 0;
+    dxTop("Pokedex completion");
+    dxTop("HGSS (Johto) dex: %d / 256 caught  (%d%%)", cj, cj * 100 / 256);
+    dxTop("National dex: %d / 493 caught  (%d%%)", cn, cn * 100 / 493);
+    dxTop("Seen: %d Johto, %d National", sj, sn);
+    dxAdd(cGold, 1, "DEXES", NULL);
+    dxAdd(cj == 256 ? cCyan : cText, 0, "HGSS (Johto) dex", "caught %d / 256   seen %d", cj, sj);
+    dxAdd(cn == 493 ? cCyan : cText, 0, "National dex", "caught %d / 493   seen %d", cn, sn);
+    dxAdd(svGen && (svGen[0x81] & 2) ? cCyan : cDim, 0, "National Dex mode", "%s", svGen && (svGen[0x81] & 2) ? "unlocked" : "not yet");
+    static const char *const rn[4] = { "Kanto", "Johto", "Hoenn", "Sinnoh" };
+    static const int rs[4] = { 1, 152, 252, 387 }, re[4] = { 151, 251, 386, 493 };
+    dxAdd(cGold, 1, "BY REGION", NULL);
+    for (int r = 0; r != 4; r++) {
+        int c = 0, s = 0;
+        for (int sp = rs[r]; sp <= re[r]; sp++) { int cc = dxCaught(sp); c += cc; s += dxSeen(sp) || cc; }
+        int tot = re[r] - rs[r] + 1;
+        dxAdd(c == tot ? cCyan : cText, 0, rn[r], "caught %d / %d   seen %d", c, tot, s);
+    }
+    dxAdd(cGold, 1, "STILL TO DO", NULL);
+    int sk = 0, nc = 0;
+    for (int sp = 1; sp <= 493; sp++) { if (!dxCaught(sp)) { nc++; if (dxSeen(sp)) sk++; } }
+    dxAct = 40 + 24; dxAdd(cText, 0, "Not caught yet", "%d   (open list)", nc);
+    dxAct = 40 + 26; dxAdd(cText, 0, "Seen but not caught", "%d   (open list)", sk);
+    dxAct = 40 + 27; dxAdd(cText, 0, "Catchable now", "(open list)", NULL);
+    dxAct = 40 + 28; dxAdd(cText, 0, "Needs evolution or trade", "(open list)", NULL);
+    if (svGen) {
+        const unsigned char *d = svGen + HG_DEX + 4;
+        int un = 0;
+        for (int i = 0; i != 28; i++) un += d[0x104 + 4 + i] != 0xFF;
+        unsigned dv = (unsigned)d[0x3F] | ((unsigned)d[0x7F] << 8);
+        int deo = 0;
+        for (int i = 0; i != 4; i++) deo += (int)((dv >> (i * 4)) & 15) != 15;
+        dxAdd(cGold, 1, "FORMS SEEN", NULL);
+        dxAdd(un >= 28 ? cCyan : cText, 0, "Unown", "%d / 28", un);
+        dxAdd(deo >= 4 ? cCyan : cText, 0, "Deoxys", "%d / 4", deo);
+        int f = dexFormCount(d, 0x334, 3, 6, 1);
+        dxAdd(f >= 6 ? cCyan : cText, 0, "Rotom", "%d / 6", f);
+        f = dexFormCount(d, 0x104 + 2, 2, 3, 0);
+        dxAdd(f >= 3 ? cCyan : cText, 0, "Burmy", "%d / 3", f);
+        f = dexFormCount(d, 0x104 + 3, 2, 3, 0);
+        dxAdd(f >= 3 ? cCyan : cText, 0, "Wormadam", "%d / 3", f);
+        f = dexFormCount(d, 0x334 + 6, 2, 3, 0);
+        dxAdd(f >= 3 ? cCyan : cText, 0, "Pichu", "%d / 3", f);
+    }
+}
+static void dxBuildNeeded(void) {
+    snprintf(dxAuxTitle, sizeof dxAuxTitle, "TRADE OR EVOLVE");
+    static const char *const hd[7] = { "", "READY TO EVOLVE (you have the earlier stage)", "READY TO TRADE-EVOLVE (you have the earlier stage)", "GET THE EARLIER STAGE FIRST", "TRADE FROM THE OTHER VERSION", "BREED (hatch from an Egg)", "OTHER GAMES OR EVENTS" };
+    int cnt[7] = { 0 };
+    for (int sp = 1; sp <= 493; sp++) cnt[dxNeedCat(sp)]++;
+    dxTopN = 0;
+    dxTop("Needed from trade or evolution");
+    dxTop("%d can evolve now, %d need a trade evolution", cnt[1], cnt[2]);
+    dxTop("%d need an earlier stage, %d from the other version", cnt[3], cnt[4]);
+    dxTop("%d to breed, %d from other games or events", cnt[5], cnt[6]);
+    if (!dxMyVer) dxAdd(cDim, 0, "Tip: set My game version in the menu (SELECT).", NULL);
+    for (int c = 1; c != 7; c++) {
+        if (!cnt[c]) continue;
+        dxAdd(c <= 2 ? cGC : cGold, 1, hd[c], "%d", cnt[c]);
+        for (int sp = 1; sp <= 493; sp++) {
+            if (dxNeedCat(sp) != c) continue;
+            char rt[40] = "";
+            int pre = dxPre[sp];
+            if (c <= 2 && pre) {
+                int ne; const u8 *e = dxEvos(dxRec(pre), &ne);
+                for (int i = 0; i != ne; i++) { if (dxRd16(e) == sp) { int n = e[2]; memcpy(rt, e + 3, n < 39 ? (size_t)n : 39); rt[n < 39 ? n : 39] = 0; break; } e += 3 + e[2]; }
+            } else if (c == 3 && pre) snprintf(rt, sizeof rt, "needs %s", dexNameOf(pre));
+            else if (c == 4) snprintf(rt, sizeof rt, "%s", dxVersion(sp) == 1 ? "HeartGold only" : "SoulSilver only");
+            else if (c >= 5) snprintf(rt, sizeof rt, "%s", dxHowLabel(sp));
+            char l[56]; snprintf(l, sizeof l, "#%03d  %s", sp, dexNameOf(sp));
+            dxAct = 3; dxActId = sp;
+            dxAdd(cText, 0, l, "%s", rt);
+        }
+    }
+    if (dxN == 0 || (dxN == 1 && !dxMyVer)) dxAdd(cCyan, 0, "Nothing needed. Everything is caught or wild.", NULL);
+}
+/* Living Dex: one of every Pokemon in the boxes, in National Dex order, 30 to a box */
+static void dxBuildLiving(void) {
+    snprintf(dxAuxTitle, sizeof dxAuxTitle, "LIVING DEX");
+    u8 own[494];
+    dxOwned(own);
+    int have = 0, dup = 0, regNot = 0;
+    for (int sp = 1; sp <= 493; sp++) { if (own[sp]) have++; if (own[sp] > 1) dup += own[sp] - 1; if (dxCaught(sp) && !own[sp]) regNot++; }
+    dxTopN = 0;
+    dxTop("Living Dex guide");
+    dxTop("Stored in your party and boxes: %d / 493", have);
+    dxTop("Still needed: %d     Spare duplicates: %d", 493 - have, dup);
+    dxTop("Caught in the Pokedex but not stored: %d", regNot);
+    dxAdd(cGold, 1, "WHAT IS A LIVING DEX", NULL);
+    dxWrap(cDim, "One of every Pokemon kept in your boxes, in National Dex order. It needs 17 boxes of 30 (box 17 holds #481-#493). The plan below shows which boxes are done.", 52);
+    dxAdd(cGold, 1, "BOX PLAN (A: open a box)", "%d / 493", have);
+    for (int b = 0; b != 17; b++) {
+        int lo = b * 30 + 1, hi = b * 30 + 30 > 493 ? 493 : b * 30 + 30, c = 0;
+        for (int sp = lo; sp <= hi; sp++) c += own[sp] != 0;
+        char l[56]; snprintf(l, sizeof l, "Box %d   #%03d - #%03d", b + 1, lo, hi);
+        dxAct = 30; dxActId = b;
+        dxAdd(c == hi - lo + 1 ? cCyan : c ? cText : cDim, 0, l, "%d / %d", c, hi - lo + 1);
+    }
+    /* easiest missing first */
+    short ord[494]; int n = 0;
+    for (int sp = 1; sp <= 493; sp++) if (!own[sp]) ord[n++] = (short)sp;
+    for (int i = 1; i < n; i++) { short v = ord[i]; int j = i - 1; while (j >= 0 && (dxEff[ord[j]] > dxEff[v] || (dxEff[ord[j]] == dxEff[v] && ord[j] > v))) { ord[j + 1] = ord[j]; j--; } ord[j + 1] = v; }
+    dxAdd(cGold, 1, "STILL NEEDED, EASIEST FIRST", "%d", n);
+    for (int i = 0; i != n; i++) {
+        int sp = ord[i];
+        char l[56]; snprintf(l, sizeof l, "#%03d  %.40s", sp, (dexNameOf(sp) ? dexNameOf(sp) : "?"));
+        dxAct = 3; dxActId = sp;
+        dxAdd(dxCaught(sp) ? cText : cDim, 0, l, "%s", dxCaught(sp) && dxEff[sp] > 19 ? "registered, trade it back" : dxHowLabel(sp));
+    }
+    if (!n) dxAdd(cCyan, 0, "Living Dex complete!", NULL);
+}
+static void dxBuildBox(int b) {
+    snprintf(dxAuxTitle, sizeof dxAuxTitle, "LIVING DEX BOX %d", b + 1);
+    u8 own[494];
+    dxOwned(own);
+    int lo = b * 30 + 1, hi = b * 30 + 30 > 493 ? 493 : b * 30 + 30, c = 0;
+    for (int sp = lo; sp <= hi; sp++) c += own[sp] != 0;
+    dxTopN = 0;
+    dxTop("Living Dex: box %d", b + 1);
+    dxTop("#%03d - #%03d    %d / %d stored", lo, hi, c, hi - lo + 1);
+    for (int sp = lo; sp <= hi; sp++) {
+        char l[56]; snprintf(l, sizeof l, "%02d  #%03d  %.28s", sp - lo + 1, sp, (dexNameOf(sp) ? dexNameOf(sp) : "?"));
+        dxAct = 3; dxActId = sp;
+        dxAdd(own[sp] ? cGC : cText, 0, l, "%s", own[sp] ? (own[sp] > 1 ? "stored (+spare)" : "stored") : dxCaught(sp) ? "registered only" : dxHowLabel(sp));
+    }
+}
+static void dxBuildAux(void) {
+    dxN = 0; dxTopN = 0; dxAct = 0;
+    switch (dxAux) {
+        case 1: dxBuildMoveList(); break;
+        case 2: dxBuildMoveDet(dxAuxId); break;
+        case 3: dxBuildAbilList(); break;
+        case 4: dxBuildAbilDet(dxAuxId); break;
+        case 5: dxBuildMenu(); break;
+        case 6: dxBuildFilterMenu(); break;
+        case 7: dxBuildChecklist(); break;
+        case 8: dxBuildCompletion(); break;
+        case 9: dxBuildNeeded(); break;
+        case 10: dxBuildLiving(); break;
+        case 11: dxBuildBox(dxAuxId); break;
+        default: break;
+    }
+    dxCurFix();
+}
+/* ---- opening and leaving ---- */
+static void dxOpenCommon(void) {
+    dxOpen = 1;
+    dxMarksLoad();
+    dxSP = 0; dxAux = 0; dxAuxId = 0; dxCur = 0;
+}
+static void dxOpenAt(int sp) {
+    dxOpenCommon();
+    if (!dxLoad()) return;
+    if (!dxObt) { dxObtLoad(); dxEffort(); }
+    dxRegion = 0; dxFilt = 0; dxRebuildList();
+    dxSel = sp; dxSlot = 0; dxDetail = 1; dxPage = 0; dxPgScr = 0; dxScr = sp > 5 ? sp - 5 : 1;
+    dxBuild();
+}
+static void dxOpenScreen(void) {
+    dxFromSave = 0; dxSave = 0;
+    dxOpenCommon();
+    if (!dxLoad()) return;
+    if (!dxObt) { dxObtLoad(); dxEffort(); }
+    dxDetail = 0; dxSlot = 0;
+    dxRebuildList(); dxListFix();
+}
+static void dxOpenSave(void) {
+    dxFromSave = 0; dxSave = 1;
+    dxOpenCommon();
+    if (!dxLoad()) return;
+    if (!dxObt) { dxObtLoad(); dxEffort(); }
+    dxDetail = 0; dxSlot = 0;
+    dxRebuildList(); dxListFix();
+}
+static void drawDexAuxTop(void);
+static void drawDexTop(void) {
+    C2D_TargetClear(topT, cBg);
+    C2D_SceneBegin(topT); curScrW = 400;
+    headerBar(25);
+    if (!dxBin) { T(8, 1, 0.7f, cText, "POKEDEX"); TC(200, 110, 0.42f, cDim, "%s", dxErr); return; }
+    if (dxAux && dxAux != 5 && dxAux != 6) { drawDexAuxTop(); return; }
+    const u8 *r = dxRec(dxSel);
+    T(8, 1, 0.7f, cText, "#%03d  %s", dxSel, dexNameOf(dxSel));
+    if (dxRegion && dxPosOf(dxSel)) TR(392, 6, 0.45f, cGold, "HGSS dex #%03d", dxPosOf(dxSel));
+    if ((dxFromSave || dxSave) && svGen) {
+        int i0 = dxSel - 1, cg = (svGen[HG_DEX + 4 + (i0 >> 3)] >> (i0 & 7)) & 1, sn = (svGen[HG_DEX + 4 + 0x40 + (i0 >> 3)] >> (i0 & 7)) & 1;
+        TR(392, 6, 0.45f, cg ? cGC : sn ? cGold : cDim, "%s", cg ? "CAUGHT" : sn ? "SEEN" : "NOT SEEN");
+    }
+    int slot = dxSlotCur();
+    if (slot >= 0) dxLoadSprite(slot);
+    float sx = 8;
+    C2D_DrawRectSolid(sx, 30, Z_PANEL, 124, 124, cPanel);
+    C2D_DrawRectSolid(sx + 130, 30, Z_PANEL, 124, 124, cPanel);
+    if (dxTexOk) { dxDrawSprite(0, sx + 12, 36, 1.2f); dxDrawSprite(1, sx + 142, 36, 1.2f); }
+    else TC(sx + 62, 85, 0.4f, cDim, "no picture");
+    TC(sx + 62, 155, 0.4f, cText, "Normal");
+    TC(sx + 192, 155, 0.4f, cGold, "Shiny");
+    if (slot >= 0) {
+        const char *lb = dxSlotLabel(slot);
+        char cap[40];
+        snprintf(cap, sizeof cap, "%s%s%s", lb, lb[0] ? " - " : "", dxBackView ? "Back" : "Front");
+        TC(sx + 62, 167, 0.36f, cDim, "%s", cap);
+        TC(sx + 192, 167, 0.36f, cDim, "%s", cap);
+        TC(sx + 128, 178, 0.34f, cDim, "Y: next picture  (%d of %d)", dxPicIdx() + 1, dxSlotN[dxSel] * 2);
+    }
+    /* types */
+    float tpx = 8;
+    for (int i = 0; i != 2; i++) {
+        if (i && r[7] == r[6]) break;
+        int t = r[6 + i] > 17 ? 9 : r[6 + i];
+        C2D_DrawRectSolid(tpx, 188, Z_PANEL, 64, 16, dxTypeCol(t));
+        TC(tpx + 32, 189, 0.4f, RGB(255, 255, 255), "%s", dxTypeName[t]);
+        tpx += 70;
+    }
+    if (dxMark[dxSel]) TR(392, 190, 0.42f, cGold, "%s%s", (dxMark[dxSel] & 1) ? "WANT " : "", (dxMark[dxSel] & 2) ? "TEAM" : "");
+    int v = dxVersion(dxSel);
+    if (v == 1) TF(8, 210, 0.42f, 250, cRed, "HeartGold exclusive");
+    else if (v == 2) TF(8, 210, 0.42f, 250, cGC, "SoulSilver exclusive");
+    else if (v == 3) TF(8, 210, 0.4f, 250, cDim, "Wild in both versions");
+    else TF(8, 210, 0.4f, 250, cDim, "Not found in the wild");
+    TF(8, 224, 0.38f, 250, cGold, "How: %s", dxHowLabel(dxSel));
+    /* base stats */
+    int tot = 0;
+    for (int i = 0; i != 6; i++) tot += r[i];
+    T(268, 30, 0.4f, cGold, "BASE STATS");
+    for (int i = 0; i != 6; i++) {
+        float y = 50.0f + (float)i * 22;
+        T(268, y, 0.36f, cDim, "%s", dxStatName[i]);
+        TR(390, y, 0.4f, cText, "%d", r[i]);
+        float w = (float)r[i] * 120.0f / 255.0f;
+        C2D_DrawRectSolid(268, y + 14, Z_ROW, 122, 4, cPanel);
+        C2D_DrawRectSolid(268, y + 14, Z_MARK, w, 4, r[i] >= 100 ? cGC : r[i] >= 60 ? cGold : cRed);
+    }
+    TR(390, 184, 0.4f, cText, "Total %d", tot);
+}
+static void dxDrawRows(void) {
+    for (int i = 0; i != 11; i++) {
+        int k = dxPgScr + i;
+        if (k >= dxN) break;
+        const DxRow *r = &dxr[k];
+        float y = 27.0f + (float)i * 17;
+        C2D_DrawRectSolid(0, y, Z_ROW, 320, 16, k == dxCur ? cCursor : (r->hdr ? cDark : ((i & 1) ? cRow : cPanel)));
+        TF(6, y + 1, 0.38f, r->r[0] ? 190 : 306, r->hdr ? cGold : r->col, "%s", r->l);
+        if (r->r[0]) TRF(314, y + 1, 0.36f, 150, r->hdr ? cGold : cDim, "%s", r->r);
+    }
+}
+static void dxDrawWrap(float x, float y, float sc, u32 col, const char *txt, int w, int maxl) {
+    int n = (int)strlen(txt), p = 0;
+    for (int k = 0; p < n && k < maxl; k++) {
+        int e = p + w;
+        if (e >= n) e = n; else { while (e > p && txt[e] != ' ') e--; if (e == p) e = p + w; }
+        char l[100]; int len = e - p; if (len > 98) len = 98;
+        memcpy(l, txt + p, (size_t)len); l[len] = 0;
+        TF(x, y + (float)k * 18, sc, 376, col, "%s", l);
+        p = e; while (txt[p] == ' ') p++;
+    }
+}
+static void drawDexAuxTop(void) {
+    TF(8, 1, 0.6f, 380, cText, "%s", dxAuxTitle);
+    if ((dxAux == 1 || dxAux == 3) && dxN) {
+        int id = dxr[dxCur].id;
+        if (dxAux == 1 && id > 0 && id < 468) {
+            const u8 *m = dxMoveTab() + 5 * id;
+            T(12, 34, 0.7f, cGold, "%s", moveNames[id]);
+            C2D_DrawRectSolid(12, 66, Z_PANEL, 64, 16, dxTypeCol(m[0] > 17 ? 9 : m[0]));
+            TC(44, 67, 0.4f, RGB(255, 255, 255), "%s", dxTypeName[m[0] > 17 ? 9 : m[0]]);
+            T(86, 66, 0.45f, cText, "%s", m[1] == 0 ? "Physical" : m[1] == 1 ? "Special" : "Status");
+            { char pw[8], ac[8]; if (m[2]) snprintf(pw, sizeof pw, "%d", m[2]); else snprintf(pw, sizeof pw, "-"); if (m[3]) snprintf(ac, sizeof ac, "%d", m[3]); else snprintf(ac, sizeof ac, "-");
+              T(12, 90, 0.45f, cText, "Power %s   Accuracy %s   PP %d", pw, ac, m[4]); }
+            dxDrawWrap(12, 116, 0.45f, cDim, dxFlvTxt(2, id), 58, 5);
+        } else if (dxAux == 3 && id > 0 && id < 124) {
+            T(12, 34, 0.7f, cGold, "%s", abilityNames[id]);
+            dxDrawWrap(12, 76, 0.5f, cText, dxFlvTxt(3, id), 52, 5);
+        }
+    } else for (int i = 0; i != dxTopN; i++) TF(12, 38 + (float)i * 22, i ? 0.5f : 0.65f, 376, i ? cText : cGold, "%s", dxTopL[i]);
+}
+static void drawDexBottom(void) {
+    C2D_DrawRectSolid(0, 0, Z_PANEL, 320, 24, cRed);
+    if (!dxBin) { TC(160, 3, 0.5f, cText, "POKEDEX"); TF(8, 40, 0.42f, 304, cDim, "%s", dxErr); return; }
+    if (dxAux) {
+        TF(6, 3, 0.5f, 308, cText, "%s", dxAuxTitle);
+        dxDrawRows();
+        const char *h = dxAux == 1 ? "up/down  A: open  Y: type  SELECT: search  B: back"
+                      : dxAux == 3 ? "up/down  A: open  SELECT: search  B: back"
+                      : dxAux == 5 || dxAux == 6 ? "up/down: pick   A: choose   B: back"
+                      : "up/down: scroll   A: open   B: back";
+        TF(6, 216, 0.34f, 308, cDim, "%s", h);
+        TF(6, 228, 0.34f, 308, cDim, "%d / %d", dxN ? dxCur + 1 : 0, dxN);
+        return;
+    }
+    if (!dxDetail) {
+        TF(4, 3, 0.46f, 312, cText, "%s%s", dxRegion ? "HGSS DEX" : "NATIONAL DEX", dxSave ? " (SAVE)" : "");
+        if (dxFilt) TRF(316, 6, 0.38f, 150, cGold, "%s", dxFiltName[dxFilt]);
+        if (!dxLN) TC(160, 100, 0.45f, cDim, "No Pokemon match this filter. Press Y.");
+        for (int i = 0; i != 11; i++) {
+            int idx = dxScr + i;
+            if (idx < 1 || idx > dxLN) continue;
+            int sp = dxList[idx - 1];
+            float y = 27.0f + (float)i * 18;
+            C2D_DrawRectSolid(2, y, Z_ROW, 316, 17, sp == dxSel ? cCursor : ((i & 1) ? cRow : cPanel));
+            const u8 *r = dxRec(sp);
+            float nx = 8;
+            if (dxSave) {
+                int c = dxCaught(sp), s = dxSeen(sp);
+                if (c) C2D_DrawRectSolid(9, y + 4, Z_MARK, 9, 9, cGC);
+                else if (s) { C2D_DrawRectSolid(9, y + 4, Z_MARK, 9, 9, cGold); C2D_DrawRectSolid(11, y + 6, Z_MARK + 0.01f, 5, 5, sp == dxSel ? cCursor : ((i & 1) ? cRow : cPanel)); }
+                else C2D_DrawRectSolid(12, y + 7, Z_MARK, 3, 3, cDim);
+                nx = 24;
+            }
+            TF(nx, y + 2, 0.4f, 190 - (nx - 8), sp == dxSel ? cText : (dxSave && !dxCaught(sp) ? cDim : cText), "#%03d  %s", dxNo(sp), dexNameOf(sp));
+            if (dxMark[sp]) TR(216, y + 2, 0.4f, cGold, "%s%s", (dxMark[sp] & 1) ? "*" : "", (dxMark[sp] & 2) ? "T" : "");
+            for (int t = 0; t != 2; t++) {
+                if (t && r[7] == r[6]) break;
+                int ty = r[6 + t] > 17 ? 9 : r[6 + t];
+                C2D_DrawRectSolid(222.0f + (float)t * 46, y + 2, Z_MARK, 42, 13, dxTypeCol(ty));
+                TC(243.0f + (float)t * 46, y + 2, 0.3f, RGB(255, 255, 255), "%.5s", dxTypeName[ty]);
+            }
+        }
+        TF(4, 226, 0.34f, 312, cDim, "A: details  X: dex  Y: filter  SELECT: menu  B: back");
+        return;
+    }
+    TC(160, 3, 0.5f, cText, dxPageName[dxPage]);
+    dxDrawRows();
+    TF(6, 216, 0.34f, 308, cDim, "L/R: page  A: open  SELECT: menu%s%s  B: back", dxSlotN[dxSel] > 0 ? "  Y: pic" : "", dxPage == 7 ? "  X: sort" : "");
+    TF(6, 228, 0.34f, 308, cDim, "%d / %d  %s", dxPage + 1, DX_NP, dxPageName[dxPage]);
+}
+static void dxMenuCmd(int c) {
+    int sp = dxSel;
+    char q[32];
+    switch (c) {
+        case 10: if (dxAskText("Pokemon name", q, sizeof q)) { dxSearchSpecies(q); dxSP = 0; dxAux = 0; dxDetail = 0; } break;
+        case 11: dxGo(6, 0); dxCur = dxFilt; dxCurFix(); break;
+        case 12: dxMark[sp] ^= 1; dxMarksSave(); if (dxFilt == 22) { dxRebuildList(); dxListFix(); } break;
+        case 13: dxMark[sp] ^= 2; dxMarksSave(); if (dxFilt == 23) { dxRebuildList(); dxListFix(); } break;
+        case 14: dxGo(1, 0); break;
+        case 15: dxGo(3, 0); break;
+        case 16: dxGo(7, 0); break;
+        case 17: dxMyVer = (dxMyVer + 1) % 3; dxMarksSave(); dxRebuildList(); dxListFix(); break;
+        case 18: dxGo(8, 0); break;
+        case 19: dxApplyFilter(27); break;
+        case 20: dxGo(9, 0); break;
+        case 21: dxGo(10, 0); break;
+        default: break;
+    }
+}
+static void dxRowAct(void) {
+    if (!dxN || dxCur < 0 || dxCur >= dxN) return;
+    int a = dxr[dxCur].act, id = dxr[dxCur].id;
+    if (a == 1) dxGo(2, id);
+    else if (a == 2) dxGo(4, id);
+    else if (a == 3) dxGoSp(id);
+    else if (a == 30) dxGo(11, id);
+    else if (a >= 40 && a < 70) dxApplyFilter(a - 40);
+    else if (a >= 10 && a <= 21) { dxPop(); dxMenuCmd(a); }
+}
+static void dxRowsMove(u32 rep) {
+    if (rep & KEY_DOWN) dxCur++;
+    if (rep & KEY_UP) dxCur--;
+    if (rep & KEY_RIGHT) dxCur += 10;
+    if (rep & KEY_LEFT) dxCur -= 10;
+    dxCurFix();
+}
+static void dxLeave(void) { dxOpen = 0; if (dxSave) { dxSave = 0; infoOpen = 1; } else homeOpen = 1; }
+static void dexInput(u32 down, u32 rep) {
+    if (!dxBin) { if (down & KEY_B) dxLeave(); return; }
+    if (dxAux) {
+        dxRowsMove(rep);
+        if (down & KEY_A) { dxRowAct(); return; }
+        if (down & KEY_B) { if (dxSP) dxPop(); else dxAux = 0; return; }
+        if (dxAux == 1 && (down & KEY_Y)) { dxMvType = dxMvType >= 17 ? -1 : dxMvType + 1; dxCur = 0; dxPgScr = 0; dxBuildAux(); return; }
+        if ((dxAux == 1 || dxAux == 3) && (down & KEY_SELECT)) {
+            char q[32];
+            if (dxAskText(dxAux == 1 ? "Move name" : "Ability name", q, sizeof q)) {
+                int best = -1, bs = 0;
+                for (int k = 0; k != dxN; k++) { int m = dxNameMatch(dxr[k].l, q); if (m > bs) { bs = m; best = k; if (m == 2) break; } }
+                if (best >= 0) { dxCur = best; dxCurFix(); }
+            }
+        }
+        return;
+    }
+    if (!dxDetail) {
+        if (down & KEY_SELECT) { dxGo(5, 0); return; }
+        if (down & KEY_Y) { dxGo(6, 0); dxCur = dxFilt; dxCurFix(); return; }
+        if (down & KEY_B) { dxLeave(); return; }
+        if (down & KEY_X) {
+            dxRegion = !dxRegion;
+            dxRebuildList();
+            if (!dxIdx(dxSel) && dxLN) dxSel = dxList[0];
+            dxScr = 1; dxListFix();
+            int p0 = dxIdx(dxSel); dxScr = p0 > 5 ? p0 - 5 : 1; dxListFix();
+        }
+        if (!dxLN) return;
+        int prev = dxSel, pos = dxIdx(dxSel);
+        if (!pos) pos = 1;
+        if (rep & KEY_DOWN) pos++;
+        if (rep & KEY_UP) pos--;
+        if (rep & KEY_RIGHT) pos += 10;
+        if (rep & KEY_LEFT) pos -= 10;
+        if (rep & KEY_R) pos += 50;
+        if (rep & KEY_L) pos -= 50;
+        if (pos < 1) pos = 1;
+        if (pos > dxLN) pos = dxLN;
+        dxSel = dxList[pos - 1];
+        if (dxSel != prev) dxSlot = 0;
+        if (pos < dxScr) dxScr = pos;
+        if (pos >= dxScr + 11) dxScr = pos - 10;
+        if (down & KEY_A) { dxDetail = 1; dxPage = 0; dxPgScr = 0; dxCur = 0; dxBuild(); }
+        return;
+    }
+    if (down & KEY_SELECT) { dxGo(5, 0); return; }
+    if ((down & KEY_Y) && dxSlotN[dxSel] > 0) dxSlot++;
+    int pp = dxPage, rb = 0;
+    if (down & KEY_R) dxPage = (dxPage + 1) % DX_NP;
+    if (down & KEY_L) dxPage = (dxPage + DX_NP - 1) % DX_NP;
+    if ((down & KEY_X) && dxPage == 7) { dxSortMode = !dxSortMode; dxPgScr = 0; dxCur = 0; rb = 1; }
+    if (dxPage != pp) { dxPgScr = 0; dxCur = 0; rb = 1; }
+    if (rb) dxBuild();
+    dxRowsMove(rep);
+    if (down & KEY_A) { dxRowAct(); return; }
+    if (down & KEY_B) {
+        if (dxFromSave) { dxFromSave = 0; dxOpen = 0; infoOpen = 1; return; }
+        if (dxSP) dxPop(); else { dxDetail = 0; dxListFix(); }
+    }
+}
+
 /* ---------- HOME hub (START) ---------- */
-#define HOME_ROWS 9
+#define HOME_ROWS 8
 #define HOME_Y0 26
 #define HOME_PITCH 34
 #define HOME_VIS 6
@@ -15569,9 +17579,9 @@ static void homeFollow(void) {
     if (homeRow >= homeScr + HOME_VIS) homeScr = homeRow - HOME_VIS + 1;
     if (homeScr < 0) homeScr = 0;
 }
-static const char *const homeName[HOME_ROWS] = { "Pokewalker", "Game save info", "Encounter map", "Music explorer", "Daily and weekly events", "Companion tools", "Filters and music", "Settings and backup", "Exit app" };
-static const char *const homeSub[HOME_ROWS] = { "courses, items, Pokemon, wishes, planner", "trainer, dex, party, boxes, bag, story",
-    "Town Map with wild Pokemon", "the game's own songs and jingles", "what is on today and this week (tick them off)", "contests, Safari Zone, breeding, items, moves", "dex / caught / locked filters", "sync, CSV, theme, watts log", "close the app" };
+static const char *const homeName[HOME_ROWS] = { "Pokedex", "Encounter map", "Daily and weekly events", "Music explorer", "Game save tools", "Companion tools", "Exit app", "Settings and backup" };
+static const char *const homeSub[HOME_ROWS] = { "every Pokemon: stats, moves, evolutions, where to find them", "Town Map with wild Pokemon", "what is on today and this week (tick them off)",
+    "the game's own songs and jingles", "save info, Pokewalker, Hall of Fame, filters", "contests, Safari Zone, breeding, items, moves", "close the app", "sound, import, export and backup" };
 
 static void drawHomeTop(void) {
     C2D_TargetClear(topT, cBg);
@@ -15580,7 +17590,7 @@ static void drawHomeTop(void) {
     T(8, 1, 0.7f, cText, "HOME");
     TC(200, 30, 0.75f, cGold, "HeartGold and SoulSilver");
     TC(200, 56, 0.75f, cGold, "Companion");
-    TC(200, 88, 0.38f, cDim, "Pokewalker  -  save info  -  map  -  music");
+    TC(200, 88, 0.38f, cDim, "Pokedex  -  map  -  events  -  music  -  save tools");
     if (svGen) {
         char name[24];
         g4text(svGen + 0x64, 8, name, sizeof(name));
@@ -15620,15 +17630,14 @@ static void drawHomeBottom(void) {
 
 static void homeAct(int r) {
     switch (r) {
-    case 0: homeOpen = 0; break;
-    case 1: homeOpen = 0; infoOpen = 1; infoDetail = 0; infoWp = 0; infoCur = infoScr = 0; infoBuild(); break;
-    case 2: homeOpen = 0; mapOpen = 1; mapBuild(); break;
+    case 0: homeOpen = 0; dxOpenScreen(); break;
+    case 1: homeOpen = 0; mapOpen = 1; mapBuild(); break;
+    case 2: homeOpen = 0; toolOpenScreen(1); break;
     case 3: homeOpen = 0; musOpenScreen(); break;
-    case 4: homeOpen = 0; toolOpenScreen(1); break;
+    case 4: homeOpen = 0; infoOpen = 1; infoSec = 6; infoMenu = 1; infoMenuRow = 0; storyDet = 0; infoDetail = 0; infoWp = 0; infoCur = infoScr = 0; infoBuild(); break;
     case 5: homeOpen = 0; toolOpenScreen(0); break;
-    case 6: homeOpen = 0; filtOpen = 1; filtRow = 0; break;
-    case 7: homeOpen = 0; menuOpen = 1; menuRow = 0; menuHome = 1; break;
-    default: quitReq = 1; break;
+    case 6: quitReq = 1; break;
+    default: homeOpen = 0; menuOpen = 1; menuRow = 0; menuHome = 1; break;
     }
 }
 
@@ -15641,7 +17650,7 @@ static void homeInput(u32 down, u32 rep) {
         hidTouchRead(&t);
         if (t.py >= HOME_Y0 && t.py < HOME_Y0 + HOME_VIS * HOME_PITCH && homeScr + (t.py - HOME_Y0) / HOME_PITCH < HOME_ROWS) { homeRow = homeScr + (t.py - HOME_Y0) / HOME_PITCH; homeAct(homeRow); }
     }
-    if (down & KEY_B) homeOpen = 0;
+    if (down & KEY_B) { /* HOME is the top level: B does nothing */ }
 }
 
 int main(void) {
@@ -15723,12 +17732,12 @@ int main(void) {
         u32 rep  = repeatKeys(down, hidKeysHeld());
 
         if (down & KEY_START) {                 /* START opens / closes the HOME hub */
-            if (homeOpen) homeOpen = 0;
-            else if (mapOpen || infoOpen || filtOpen || menuOpen || logOpen || musOpen || toolOpen) {
+            if (homeOpen) { }
+            else if (mapOpen || infoOpen || dxOpen || filtOpen || menuOpen || logOpen || musOpen || toolOpen) {
                 if (musOpen) musCloseScreen();
-                toolOpen = 0;
+                toolOpen = 0; evRet = evDet = storyDet = 0; dxOpen = 0; dxFromSave = 0; dxSave = 0; dxAux = 0; dxSP = 0; infoMenu = 0; extRet = pwRet = toolRet = 0;
                 mapOpen = infoOpen = filtOpen = menuOpen = logOpen = 0; menuHome = 0; homeOpen = 1;
-            } else { homeOpen = 1; homeRow = 0; }
+            } else { pwRet = 0; homeOpen = 1; homeRow = 0; }
         }
         if (quitReq) break;
 
@@ -15743,6 +17752,7 @@ int main(void) {
         if (toolOpen) { toolInput(down, rep); goto synced; }
         if (musOpen) { if (musOk && !mThr) musService(); if (musOk && musAuto && musEnded && musCur >= 0 && !(mPl->cPos < mPl->cN)) musAdvance(); musInput(down, rep); goto synced; }
         if (infoOpen) { infoInput(down, rep); goto synced; }
+        if (dxOpen) { dexInput(down, rep); goto synced; }
         if (filtOpen) { filtInput(down, rep); goto synced; }
         if (menuOpen || logOpen) { menuInput(down, rep); goto synced; }
 
@@ -15893,7 +17903,10 @@ int main(void) {
             }
         }
 
-        if ((down & KEY_B) && !bWasDetail) { homeOpen = 1; homeRow = 0; }   /* B on a Pokewalker page goes back to the HOME menu */
+        if ((down & KEY_B) && !bWasDetail) {   /* B on a Pokewalker page goes back to Game save tools (or the HOME menu) */
+            if (pwRet) { pwRet = 0; infoOpen = 1; infoMenu = 0; infoSec = 5; infoScr = infoCur = 0; infoBuild(); }
+            else { homeOpen = 1; homeRow = 0; }
+        }
 
         if (down & KEY_TOUCH) {
             touchPosition t;
@@ -15992,6 +18005,7 @@ synced:
         else if (toolOpen) drawToolTop();
         else if (musOpen) drawMusTop();
         else if (infoOpen) drawInfoTop();
+        else if (dxOpen) drawDexTop();
         else if (tab == TAB_COURSES) drawTopCourse();
         else if (tab == TAB_PLAN) drawTopPlan();
         else if (tab == TAB_NEXT) drawTopNext();

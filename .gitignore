@@ -24,3 +24,14 @@ data/
 romfs/trteams.bin
 *.zip
 _hgss*.bundle
+
+# Pokedex data built from the ROM
+romfs/dexspr.bin
+romfs/pokedex.bin
+_dex/
+_to_delete/
+_walk.txt
+_spr_test.png
+romfs/dexobt.bin
+
+romfs/dexflv.bin

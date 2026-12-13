@@ -1,4 +1,74 @@
+1.66.0
+- Pokedex WHERE page: Pokemon only available through the Pokewalker now list each course with level, steps needed and chance, and no longer say "not found in the wild".
+- Story list fixes: HM07 Waterfall is in Ice Path (not Route 39), TM18 Rain Dance is in Slowpoke Well, Expansion Card moved to Lavender Town, and several hints and requirements corrected against the game scripts.
+
+1.65.1
+- Settings and backup moved out of Game save tools to the bottom of the main menu.
+
+1.65.0
+- New Companion tools group Walkthrough: 15 chapters from New Bark Town to Mt. Silver, each a step-by-step list with tick boxes that fill in from your save (events, badges, Champion). Plus a Recommended next actions page: next story step, things you skipped so far, what is coming up, Pokedex counts and Day Care Egg.
+- Game save tools > STORY now opens with Full walkthrough (jumps to the chapter that fits your badges) and Recommended next actions. B returns to Story.
+
+1.64.0
+- New Companion tools page TM availability: which TMs can be bought or earned again (Goldenrod and Celadon Department Store counters, Game Corner prizes with coin prices, Battle Frontier BP prices, Pokewalker courses, Sunday gifts, lottery) and which are limited, with how many copies exist and where.
+- New Companion tools page Move tutors: Headbutt, Draco Meteor, the starter finisher moves, and all three Battle Frontier tutors with their BP prices.
+- Game save tools > HALL OF FAME: browse every saved entry (up to 30), newest first, with date, Pokemon, level, moves, trainer and shiny marks. Left/right changes entry.
+
+1.63.0
+- Pokedex (main and save): every Pokemon now has front and back pictures for each gender and form, normal and shiny. Y steps through them (front, back, next form...). The Male / Female / form name and Front / Back now show under both the normal and the shiny picture. Unown forms read Unown A, Unown B and so on.
+
+1.62.1
+- Fixed a compiler warning (unused variable in the Living Dex guide).
+
+1.62.0
+- Main menu reordered: Pokedex, Encounter map, Daily and weekly events, Music explorer, Game save tools, Companion tools, Exit app. Filters and music, and Settings and backup, now live in Game save tools.
+- Game save tools > POKEWALKER now holds the Pokewalker tracker (Courses, Items, Pokemon, Wishes, Planner, Next courses) and the Current stroll info from the save. B on a tracker page returns to it.
+- Pokedex: WHERE page now says how a Pokemon is obtained (wild, static encounter with a one-chance note for legendaries, gift, in-game trade, roaming, event). Pokemon that evolve say "Must evolve from ..." instead of "cannot be caught"; babies say which Egg to hatch.
+- EV and IV checker: gold IVs at 31, cyan EVs at 252, MAX when a Pokemon cannot earn more EVs (510), and the name colour shows how many IVs are perfect.
+
+1.61.0
+- Pokedex: Pokedex entries (HeartGold and SoulSilver text) on the INFO page; new MATCHUPS page (type weaknesses, resistances, immunities, ability effects) and BREEDING page (egg groups, steps, gender, who it can breed with); move rows now show type, category, power, accuracy and PP.
+- Pokedex: search by name, filters (type, version exclusives, wild/not wild in HGSS, checklist, team), SELECT menu, catch checklist (with an area-by-area list), Move Dex and Ability Dex (A on any move or ability opens it, with its description and every Pokemon that learns / has it).
+- Game Save Info > POKEDEX now opens the same Pokedex with caught / seen markers, plus: Completion, What can I catch now, Needed from trade or evolution, and a Living Dex guide (box plan, what is stored, easiest missing first).
+- New romfs/dexflv.bin (descriptions and entries).
+
+1.60.0
+- Pokedex: press X on the list to switch between the National dex (493) and the HGSS (Johto) dex (256, in game order). The detail screen shows the HGSS dex number.
+- Pokedex: the "Y: picture" prompts only appear for Pokemon that have more than one picture (genders/forms).
+
+1.59.1
+- Fixed: ticking one daily/weekly event (e.g. Goldenrod Underground: Pokemon Salon) could also tick other entries that happened to share the same internal key. Keys are now much longer, so entries no longer clash. (Ticks saved earlier today start fresh once.)
+- Gym leader phone numbers page: removed the asterisks and the source footnote.
+
+1.59.0
+- Game Save Info is now a sub menu: Up/Down pick a section, A opens it, B goes back (L/R switching removed).
+- Pressing A on a species in the save Pokedex opens the full Pokedex page (moves, evolution, locations, other games, pictures) with CAUGHT / SEEN status.
+
+1.58.0
+- New Pokedex on the HOME menu: all 493 Pokemon without needing a save. Stats, abilities, gender, egg groups, level-up / egg / TM / HM moves, evolution family, where to find it in HeartGold and SoulSilver (with how to catch it) and which version has it.
+- Pokedex OTHER GAMES page: where a Pokemon can be had in Platinum, Emerald, FireRed and LeafGreen, one-off gifts and events, sorted by game or by least effort to get and bring over to HGSS.
+- Normal and shiny pictures side by side, with male / female pictures and the different forms (Unown, Deoxys, Castform, Rotom, Arceus and so on).
+
+1.57.0
+- Story page: A shows how to do an event and what is needed first, X shows it on the map, Y hides finished rows.
+- Story page: progress bars for Johto, Kanto and post-game, Pokemon checks (starter, Togepi, Eevee, Tyrogue, Dratini, Shuckle, fossils, Unown) and a list of one-chance gifts.
+
+1.56.0
+- Today and This week now share ticks: ticking an event on one page ticks it on the other.
+- Daily and weekly events: press A on an event for its details (what to do first, notes, where). Y ticks it, X shows it on the map, L/R jump between days.
+- Game save info now opens on STORY, which lists every one-time story event, gift, TM, trade and legendary, with a post-game section. Ticks come from your save.
+
 HeartGold and SoulSilver Companion changelog   (version lives in source/version.h and shows in the app's Menu)
+
+1.55.0 Daily and weekly events: many more events (from Serebii and Duskfox). New daily ones: the swarm announcement, Olivine Seals,
+       Viridian Trainer House. New weekly ones: the seven Week Siblings with their items and Ribbons, the Pokeathlon Dome prize counter
+       stock for each day, the Mt. Moon Clefairy dance, Silver's rematch, S.S. Aqua sailing days, the Pokemon March, Hoenn and Sinnoh
+       radio shows, and the Sunday free TM. Buena's Password, the Lottery, Kurt and Daisy now list their prizes and times. New page:
+       Gym leader phone numbers (where and when to get each). Gym leader rematches now say Saffron Dojo, where they actually wait.
+       Also from Bulbapedia: the music channel for each day, the Goldenrod Dept. Store 6F raffle prizes for each day, Brock's Rhyhorn
+       trade, and the Gym leader phone numbers now list their requirements.
+
+1.54.1 The notification LED now stays green about four times longer after a save is imported.
 
 1.54.0 Encounter map: two new places, Pokeathlon Dome (all its floors and rooms) and Battle Frontier (the Frontier, its Pokemon Center,
        Poke Mart, Move Tutor house and the Battle Factory, Hall, Castle and Arcade). Every person on the map now says something when you
