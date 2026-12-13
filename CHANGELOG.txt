@@ -1,0 +1,250 @@
+HeartGold and SoulSilver Companion changelog   (version lives in source/version.h and shows in the app's Menu)
+
+1.43.0 Breeding helper: Y switches between Pokedex order and A-Z order, X jumps to the next starting letter. Game save info >
+       Records: new POKEATHLON RECORDS rows (solo and link, 10 events, raw stored values, best first). The meaning of the
+       values and the event order are not documented, so they are shown as plain numbers.
+
+1.42.0 All text is about 12% larger (Menu > Text size Large is now 28% larger than the old size). Today page: every event now has
+       a checkbox. Ones the game records in the save are ticked automatically; for the rest press A on Today, move with
+       Up/Down and press A to tick or untick. Your ticks reset each day (today.cfg).
+
+1.41.0 Sharper Pokemon pictures: the large Pokemon on the Pokemon detail screen (party and boxes), in the Pokedex lists and in
+       the course views now use the game's own 80x80 sprites (normal and shiny) instead of the small Pokewalker ones. Small
+       list icons are unchanged. New files gfx/sprites0-7.png and .t3s; do a normal make (make clean first if the new pictures
+       do not show).
+
+1.40.0 Companion tools: Berry growth times (all 64 berries by hours to ripen, with thirst and flavors), Apricorn trees (all 31
+       trees by color, with the ball Kurt makes from each) and a Phone rematch calendar (every phone contact by weekday and
+       time of day). Today now also lists the phone contacts who can rematch you that weekday. Needs the updated
+       romfs/guide.bin.
+
+1.39.0 Companion tools: new "Move and ability data" group. Moves by type (17 pages: category, power, accuracy, PP,
+       priority and the game's description for all 467 moves), an Abilities page with every ability's description, and
+       Abilities outside battle (encounter rate, which wild Pokemon appear, items, egg hatching and escaping). Needs the
+       updated romfs/guide.bin.
+
+1.38.0 Companion tools: new "Items and gifts" group. Item balls (254, by location), Hidden items (231, Itemfinder), Gifts
+       and events (gift items, eggs and Pokemon you receive) and TMs and HMs (where to get all 92 TMs and 8 HMs). Each one
+       shows [x] for what your last save says you already collected. Needs the updated romfs/guide.bin.
+
+1.37.0 Companion tools: new Breeding helper. Pick any Pokemon (A, then Left/Right by 1 and L/R by 10) to see its egg groups,
+       gender rules and egg steps, plus every Pokemon in your party and boxes that can breed with it (with gender and
+       where it is stored). If you have none, it lists easy-to-catch partners and where to find them. Needs the updated
+       romfs/guide.bin.
+
+1.36.0 Companion tools: new EV and IV checker (every party and boxed Pokemon with its IVs, IV total and EVs; green = 5 or 6
+       perfect IVs, cyan = EVs maxed) and a Progress dashboard (play time, badges, Elite Four, Pokedex by region, Pokemon
+       counts, Pokewalker). Needs the updated romfs/guide.bin.
+
+1.35.0 New "Companion tools" entry on the START hub. Today: lists the daily and weekly events available today (Bug-Catching
+       Contest days, Goldenrod Tunnel salons, herbal medicine, bargain shop, Lapras, Buena's Password, lottery, Kurt, and
+       more) with [x] marks for the ones your last save shows as done. Also This week, Bug-Catching Contest (prizes,
+       encounter chances per contest day) and Safari Zone (overview plus all 12 areas with object requirements).
+       Needs the new romfs/guide.bin.
+
+1.34.0 A message at the bottom of the top screen confirms the cartridge save data was loaded when the app starts (or that the
+       last saved copy is being used). Fixed the estimated finish dates so the year changes too. Button sound volume now
+       defaults to 5 like the other two. Removed the MUSIC button from the tab bar (use Menu > Music).
+
+1.33.0 NPC and sign data on the explorable map: new People filter (L/R) in Detail with 497 NPCs and 375 signs, pink and tan
+       markers. A reads what they say. Needs the new romfs/npc.bin.
+
+1.32.0 Sound effects: a new Effects tab in the Music explorer (L/R or tap) with 933 of the game's sound effects: move sounds,
+       menu and bag sounds, contest, Pokeathlon, Poketch, trade and more. All still shows only the music.
+
+1.31.0 Renamed to HeartGold and SoulSilver Companion (title, menu header, home screen, build title). Saves, CSV files and
+       the installed app slot are unchanged.
+
+1.30.0 Volume settings (Menu, scrolls down): Music volume (background tune and music explorer), Cry volume and Button sound
+       volume, each 0-10 (Left/Right, or A to step), saved in vol.cfg. The old levels are music 5, cries 5, button sounds 4.
+
+1.29.0 Music explorer: no more distortion (smooth limiter instead of clipping) and about twice as fast (integer mixing,
+       24 kHz, shorter lock times, fewer wasted voices). Removed the track meters, voice counter and tempo display.
+
+1.28.0 POKEMON CRIES: the game's own cry plays when a Pokemon gets highlighted anywhere (Pokemon and wish lists, course
+       rows, save info rows and Pokemon pages, map trainer rows). New Menu row "Pokemon cries" turns it on/off (saved in
+       cry.cfg). New file romfs/cries.bin (needs a full rebuild). Fixed the build error in the music explorer
+       (APT_SetAppCpuTimeLimit).
+
+1.27.0 MUSIC EXPLORER (HOME > Music explorer): plays the game's own songs and jingles (357 tracks: towns, routes, battles,
+       jingles...) with a built-in DS sound engine. Pick a song (groups with L/R), A play/pause, X stop, Y auto-next,
+       SELECT then A mutes single tracks; the top screen shows the 16 track meters. New files: source/sdseq.h and
+       romfs/music.bin (needs a full rebuild). HOME has one more row; the old menu rows moved down by one.
+
+1.26.0 RECORDS: new MAILBOX list showing each saved mail (type, sender and the full message with the Easy Chat words
+       filled in).
+
+1.25.0 Game save info: new RECORDS section: phone book (who wants a rematch or has a gift), Mom's savings, Pokeathlon
+       Athlete Points and data cards, and the in-game statistics (steps, battles, catches, contests, link and Wi-Fi
+       records, Battle Tower / Frontier...). BOXES: the Wallpaper row opens the real box wallpaper picture (A). New gfx
+       file: needs a full rebuild.
+
+1.24.0 Entrance pictures (caves, towers, forests) now show the game's real morning / day / evening / night versions,
+       following the time-of-day setting (SELECT in the Picture view). Places the game only has day/night pictures for
+       reuse the day picture in the evening. (New gfx files: needs a full rebuild.)
+
+1.23.1 Detail screen: every marker on a place that stands on high ground (Safari Zone Gate, hills, towers...) was drawn
+       several tiles too far south; the height correction was 16 times too small. All marker positions recalculated.
+
+1.23.0 Time of day for the pictures: SELECT cycles Auto (follows the 3DS clock) / Morning / Day / Evening / Night, on the
+       Detail screen and the entrance Picture view. The choice is remembered. (A colour wash over the picture.)
+
+1.22.0 Detail screen: 65 more places have pictures (gyms, Poke Marts, Elite Four rooms, Radio Tower floors, department
+       stores...). New markers: gym leader / rival / special battles (with their teams), gifts (Pokemon and items) and
+       shops (what they sell). Doors that lead inside show "A: go in" and take you to the inside picture; B comes back.
+       Filters are now All / Battles / Items / Places. Y zooms. In the Trainers, Items and Places lists there is now a
+       cursor: Up/Down moves it and A opens the Detail screen at that exact spot.
+       Fixed: the circle pad no longer also moves the list (only the D-pad does); the world pictures were mirrored and
+       the dots did not line up, now fixed (pictures re-packed; needs a full rebuild of the romfs folder).
+
+1.21.1 The world pictures are turned the right way round (re-packed in romfs/world; needs a full rebuild).
+
+1.21.0 Encounter map: select a place and press A (or touch the highlighted dot again) to open its Detail screen: the real
+       in-game picture of the place with the exact spot of every trainer, item ball, hidden item and door / building
+       entrance marked on it. Up/Down steps through them (the picture follows), L/R switches the filter (All, Trainers,
+       Items, Doors), Left/Right changes floor, A zooms, X hides the markers, touch picks from the list. The bottom screen
+       lists them and shows trainer teams (beaten ones are greyed). "Only missing" moved from A to SELECT.
+       The World view became this screen. The world pictures were also turned to the right way round (needs a rebuild).
+
+1.20.1 World view: the pictures were drawn upside down; fixed.
+
+1.20.0 The world pictures are now built into the app (romfs/world), so no SD card folder is needed. The app still
+       also accepts loose files in 3ds/pokewalker/world. The .3dsx and .cia are about 31 MB bigger.
+
+1.19.0 Encounter map: new World view (X cycles to it, after Picture). It shows the real in-game map for the place, the way
+       it looks in the game: towns, routes, caves and every tower / cave floor, drawn from the models in your HeartGold
+       ROM (pre-rendered on the PC). Circle Pad or Up/Down scrolls, A zooms, Y switches floor / area.
+       Needs the new worldpack folder copied to the SD card as 3ds/pokewalker/world (178 files, about 31 MB).
+
+1.18.0 Encounter map > Trainers: trainers you have already beaten are marked and counted per location (from your save).
+       Game save info: STORY shows the Hall of Fame (times entered, latest team and date; read from the cartridge),
+       BAG shows the Apricorn pouch, BOXES shows each box's wallpaper name. The PLAN / NEXT estimates are now kept
+       on the SD card (plan.cache) so they are not recalculated at every launch.
+
+1.17.0 Encounter map: new Picture view (X cycles to it). For 22 caves, towers and forests it shows the game's own
+       entrance picture (extracted from your HeartGold ROM, new gfx/dungeon sheet; Dark Cave has two, Y switches).
+       Every other place shows a close-up of the Town Map around it.
+
+1.16.0 Encounter map: press X to switch the top screen between Wild Pokemon, Trainers, Items and Places for the
+       selected location. Trainers show their class, team size and ace; Items lists items lying on the ground and
+       hidden (Itemfinder) items with the floor; Places lists the buildings (Poke Center, Mart, Gym, houses...).
+       Data comes from the game's own event data (418 trainers, 259 items, 219 hidden items).
+
+1.15.0 The STORY section of Game save info now also shows the roaming Pokemon (Raikou, Entei, Latias, Latios) with their
+       level, and the daycare: the two Pokemon left there, their gained exp, and whether an egg is waiting.
+
+1.14.0 New HOME menu: the app now opens on it, and START brings it up from anywhere (B on a page goes back to it).
+       It groups Pokewalker (the old tabs), Game save info, Encounter map, Filters and music, Settings and backup,
+       and Exit. The top screen shows your trainer, badges, Pokedex count and the suggested next story step.
+       First step of turning the app into a HeartGold / SoulSilver companion.
+
+1.13.0 Game save info: new STORY section with a suggested next step (from badges and event flags) and a milestone
+       checklist. Pokedex shows National Dex mode and forms seen (Unown, Deoxys, Rotom, Burmy, Wormadam, Pichu). Boxes
+       can be searched across all boxes (Y; X changes the filter: all, shiny, eggs, holding an item, first letter).
+       Trainer page adds Game Corner coins, Battle Points and Elite Four status.
+
+1.12.0 The Encounter map now sits on the real in-game Town Map (Johto left, Kanto right), with every location dot placed
+       at its real position. New gfx/townmap sheet.
+
+1.11.0 New Menu setting "Auto-import on launch". When it is ON, the app reads the HG/SS cartridge (if one is in the
+       slot) every time it starts, the same as Menu > Sync from game cart. It stays quiet when there is no cartridge.
+       The Menu now has nine rows.
+
+1.10.0 Item icons for every item in the game (new gfx/itemall sheet). Game save info shows them in the bag, next to held
+       items in the party and on the Pokewalker, and for the held item and Poke Ball on a Pokemon's detail screen.
+
+1.9.0  New Encounter map (START, then Encounter map). A schematic map of 95 Johto and Kanto places on the bottom
+       screen; tap a dot or use left/right (L/R jumps 10). The top screen lists the wild Pokemon there from
+       HeartGold / SoulSilver data: grass, surfing, rods, Rock Smash, Headbutt, static, gifts and trades with
+       levels, rates, time of day, swarms, radio and version-only notes. Species already in your game Pokedex
+       are green; A shows only the missing ones; Y filters by version. Items and trainers are not on the map yet.
+
+1.8.0  Game save info: Pokemon sprites next to every Pokemon in the Pokedex, party and box lists. A moves a cursor
+       to a Pokemon and opens a detail screen (big sprite, nature, ability, held item, OT and IDs, ball, where it was
+       met, friendship, moves, IVs and EVs); left/right steps to the next one. New POKEWALKER section: the Pokemon on
+       the walker (A for full details), the selected course, steps, watts and all 27 courses with unlocked marks.
+       Boxes also show shiny totals.
+
+1.7.1  Fixed a compiler warning in the save info page.
+
+1.7.0  New "Game save info" page (START, then Game save info). It shows everything read from the last HG/SS
+       cartridge sync: trainer (name, IDs, money, play time, Johto + Kanto badges, Pokewalker), Pokedex completion
+       (by region, plus a list you can filter with A), party (level, HP, moves, held item), all 18 boxes, and the
+       whole bag. L/R or tap switches section. The data is kept in sdmc:/3ds/pokewalker/cart.sav so the page
+       works without the cartridge. Sync again to refresh it.
+
+1.6.2
+  - NEXT tab now lists all 27 courses. Locked event courses, finished courses and
+    courses that can't be finished are shown at the bottom (EVNT / DONE / STCK).
+
+1.6.1  Courses list: the course you are visiting is highlighted in amber instead of marked with "@" (a small amber
+       bar shows it when that row is also the selected one). The top pill now just says CURRENT.
+
+1.6.0  START now opens a Filters page instead of closing the app. It has the caught filter, hide locked
+       courses, dex filter, music, a link to the Settings menu and "Exit app", all usable with the buttons
+       (the touch buttons still work). The filters apply to the tab you were on.
+       Banner: the stroll Pokemon / course text is larger. On the Courses tab the "@ CURRENT" pill is
+       hidden while a stroll is shown, to make room. Items / Pokemon page titles are shortened (no
+       "SEARCH") while a stroll is shown, so they no longer overlap it.
+
+1.5.1  Banner sprite is bigger: each sprite is cropped to its outline, so it fills the banner height.
+
+1.5.0  The stroll Pokemon in the top banner now has a sprite for every species (Gen 1-4, 493), normal and
+       shiny. Shininess is read from the Pokemon's own data in the save and shown as "Shiny <name>".
+       New file gfx/stroll.png (+ stroll.t3s): run make again so the new sprite sheet is built in.
+
+1.4.0  Top banner: after a cartridge sync, the Pokemon on the stroll (sprite + name) and its course are shown
+       in the red banner on the Courses, Items, Pokemon, Wishes, Plan and Next pages.
+       Plan and Next pages: removed the uncaught-only filter button; the Menu button fills the strip.
+
+1.3.0  Cartridge sync: the Pokemon on the stroll is checked against its course. If it shares a type with the
+       course's adventure types, the type bonus is turned ON, otherwise OFF. The sync message says which.
+
+1.2.6  Courses tab: Pokemon dimmed because they are in the game Pokedex now show the green dot; Pokemon dimmed
+       only because of a low step count have no dot (and show "-" for the chance).
+
+1.2.5  Courses tab: with a cartridge synced, the filter ("Dim in Dex") dims Pokemon that are in the game Pokedex.
+       Without a sync it still dims the Pokemon you ticked yourself.
+
+1.2.4  Items tab: removed the uncaught filter button (items have no caught state); the Menu button fills the strip.
+
+1.2.3  Removed an unused function (compiler warning only, no change in behaviour).
+
+1.2.2  Courses tab: the caught filter (bottom left, now "Dim caught") no longer hides caught
+       Pokemon; it shows them darker instead.
+       Pokemon tab: new "Locked" button (bottom) to hide Pokemon that are only on locked courses
+       (same as SELECT). The caught button labels are shorter to make room.
+       Sorting items by difficulty no longer shows "n/a" when the steps-per-day setting is
+       lower than an item's step requirement: it is costed as a day long enough to reach it.
+
+1.2.1  Cartridge sync no longer ticks Pokemon as caught on the courses. Instead the app keeps a copy
+       of the game's Pokedex, and the POKEMON tab has a new "Dex" button (bottom, next to Menu):
+       OFF / mark missing (red bar on species not in the game Pokedex) / only missing.
+       Save format 9 (older saves still load).
+
+1.2.0  Menu: "Sync from game cart". With a HeartGold or SoulSilver cartridge in the slot, the app
+       reads the cartridge save (read only, nothing is written to the cartridge) and copies:
+       the watts, the unlocked courses and the game's Pokedex. It also shows which Pokemon is on the
+       Pokewalker and sets that course as the current visit. It only ever adds: nothing is
+       un-ticked or re-locked. The Menu now has 8 rows.
+
+1.1.0  Plan tab: steps per day now changes in steps of 1,000 (1,000 to 50,000). Press LEFT
+       below 1,000 for 'Measured' (from the watts log). Old saves are converted automatically.
+
+1.0.3  Removed an unused function (compiler warning only, no change in behaviour).
+
+1.0.2  Plan tab: the steps-per-day option no longer changes the totals (it only changes the days
+       and a warning for courses that need a longer day than you walk). Courses that need
+       more steps in a day than the setting used to drop out of the total.
+
+1.0.1  Plan tab: the TOTAL now always includes unlocking every course (it could be lower than
+       the unlock steps when the most expensive course had nothing left to catch). The
+       catch-only figure is shown separately.
+
+1.0.0  First versioned release (first CIA with a proper version).
+       - Courses, Items, Pokemon, Wishes, Plan and Next tabs; watts log; CSV export/import;
+         theme and text size; caught filter (off / 1+ version / all versions); sort by easiest/hardest.
+       - Planner reworked: a step requirement is the minimum steps taken that day (not paid per
+         encounter); each radar try costs 10 W (200 steps). New "radar tries per stroll" setting.
+       - CIA build fixed: complete exheader (missing cache syscalls and wrong service module IDs
+         made the CIA hang on the Homebrew splash screen). Author is now Spiritomb.

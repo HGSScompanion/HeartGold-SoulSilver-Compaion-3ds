@@ -1,0 +1,23 @@
+# build output
+build/
+*.3dsx
+*.cia
+*.elf
+*.smdh
+*.t3x
+# the ROM and anything extracted from it
+*.nds
+_spr/
+_extract/
+romfs/world/
+romfs/music.bin
+romfs/cries.bin
+romfs/npc.bin
+romfs/guide.bin
+musicpack/*.bin
+musicpack/*.sdat
+gfx/*.png
+*.npz
+*.wav
+manifest*.json
+data/
