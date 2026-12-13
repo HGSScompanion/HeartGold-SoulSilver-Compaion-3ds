@@ -16331,10 +16331,14 @@ static const char *dxSlotLabel(int slot) {
     return b[0] == 'F' && b[1] == ':' ? b + 2 : b;
 }
 /* version of the wild encounters: 1 HG only, 2 SS only, 3 both, 0 not wild */
+static unsigned char dxVerC[495], dxVerOk;
 static int dxVersion(int sp) {
-    int v = 0;
-    for (int i = 0; i != NUM_MAPENC; i++) if (mapEnc[i].sp == sp) v |= mapEnc[i].vt & 3 ? (mapEnc[i].vt & 3) : 3;
-    return v;
+    if (sp < 0 || sp > 493) return 0;
+    if (!dxVerOk) {                                   /* one pass over mapEnc, then a table lookup */
+        for (int i = 0; i != NUM_MAPENC; i++) if (mapEnc[i].sp <= 493) dxVerC[mapEnc[i].sp] |= mapEnc[i].vt & 3 ? (mapEnc[i].vt & 3) : 3;
+        dxVerOk = 1;
+    }
+    return dxVerC[sp];
 }
 static int dxAct = 0, dxActId = 0, dxAux = 0, dxAuxId = 0, dxCur = 0, dxFilt = 0, dxMvType = -1, dxSave = 0;
 static void dxCurFix(void);
@@ -16530,14 +16534,19 @@ static int dxWalkerHas(int sp) {
         for (int i = 0; i != courses[c].nPokemon; i++) if (!strcasecmp(courses[c].pokemon[i].name, nm)) return 1;
     return 0;
 }
+static unsigned char dxHowC[495], dxHowOk;
 static int dxHowBits(int sp) {
-    int b = dxWalkerHas(sp) ? 64 : 0;
-    for (int i = 0; i != NUM_MAPENC; i++) {
-        if (mapEnc[i].sp != sp) continue;
-        int m = mapEnc[i].method;
-        b |= m <= 8 ? 1 : m == 9 ? 16 : (m == 10 || m == 11 || m == 12) ? 2 : (m == 13 || m == 14) ? 4 : m == 15 ? 8 : 32;
+    if (sp < 0 || sp > 493) return 0;
+    if (!dxHowOk) {                                   /* one pass over mapEnc and the courses, then a table lookup */
+        for (int i = 0; i != NUM_MAPENC; i++) {
+            int q = mapEnc[i].sp, m = mapEnc[i].method;
+            if (q > 493) continue;
+            dxHowC[q] |= m <= 8 ? 1 : m == 9 ? 16 : (m == 10 || m == 11 || m == 12) ? 2 : (m == 13 || m == 14) ? 4 : m == 15 ? 8 : 32;
+        }
+        for (int q = 1; q <= 493; q++) if (dxWalkerHas(q)) dxHowC[q] |= 64;
+        dxHowOk = 1;
     }
-    return b;
+    return dxHowC[sp];
 }
 static int dxOneTime(int sp) { return sp == 144 || sp == 145 || sp == 146 || sp == 150 || sp == 249 || sp == 250 || (sp >= 377 && sp <= 384); }
 static void dxBuildOther(void);

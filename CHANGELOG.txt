@@ -1,3 +1,7 @@
+2.0.0
+- Version scheme: the CIA title version stores the minor number in 6 bits (max 63), so 1.64 and later were installing as 1.0.0 / 1.1.0 / 1.2.0 in FBI. The app is now 2.0.0 so the installed version is correct and higher than every earlier build. make cia now stops with an error if a number would overflow.
+- Speed: Pokedex "how to get it" and wild-version lookups are computed once instead of scanning all 3,561 encounters for every row of every list.
+
 1.66.0
 - Pokedex WHERE page: Pokemon only available through the Pokewalker now list each course with level, steps needed and chance, and no longer say "not found in the wild".
 - Story list fixes: HM07 Waterfall is in Ice Path (not Route 39), TM18 Rain Dance is in Slowpoke Well, Expansion Card moved to Lavender Town, and several hints and requirements corrected against the game scripts.

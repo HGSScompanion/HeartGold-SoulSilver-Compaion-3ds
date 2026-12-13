@@ -171,6 +171,9 @@ VERSION_MAJOR := $(shell sed -n 's/.*APP_VER_MAJOR[[:space:]]*\([0-9]*\).*/\1/p'
 VERSION_MINOR := $(shell sed -n 's/.*APP_VER_MINOR[[:space:]]*\([0-9]*\).*/\1/p' $(CURDIR)/source/version.h)
 VERSION_MICRO := $(shell sed -n 's/.*APP_VER_MICRO[[:space:]]*\([0-9]*\).*/\1/p' $(CURDIR)/source/version.h)
 
+ifneq ($(shell [ "$(VERSION_MAJOR)" -le 63 ] && [ "$(VERSION_MINOR)" -le 63 ] && [ "$(VERSION_MICRO)" -le 15 ] && echo ok),ok)
+$(error source/version.h: the CIA title version only holds MAJOR<=63, MINOR<=63, MICRO<=15)
+endif
 CIA_VER := $(shell echo $$(( ($(VERSION_MAJOR) << 10) | ($(VERSION_MINOR) << 4) | $(VERSION_MICRO) )))
 
 cia: all
