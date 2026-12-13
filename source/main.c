@@ -501,6 +501,7 @@ static int mapOpen = 0;                              /* encounter map page */
 static void drawMapTop(void), drawMapBottom(void), mapInput(u32 down, u32 rep), mapBuild(void);
 static int infoOpen = 0;                              /* game save info page */
 static void drawInfoTop(void), drawInfoBottom(void), infoInput(u32 down, u32 rep), infoBuild(void);
+static int firstOpen = 0;   /* first launch: asks whether to import the cartridge save automatically */
 static int homeOpen = 0, homeRow = 0, menuHome = 0;   /* HOME hub (START), and "menu was opened from HOME" */
 static void drawHomeTop(void), drawHomeBottom(void), homeInput(u32 down, u32 rep);
 static int dxOpen = 0;                                /* standalone Pokedex */
@@ -2668,9 +2669,11 @@ static void drawBottomFilt(void) {
     TF(6, 218, 0.36f, 308, cDim, "Locked / Dex / Caught filters apply to the tab you came from.");
 }
 
+static void drawFirstBottom(void);
 static void drawBottom(void) {
     C2D_TargetClear(botT, cBg2);
     C2D_SceneBegin(botT); curScrW = 320;
+    if (firstOpen) { drawFirstBottom(); return; }
     if (homeOpen) { drawHomeBottom(); return; }
     if (mapOpen) { drawMapBottom(); return; }
     if (toolOpen) { drawToolBottom(); return; }
@@ -14937,7 +14940,12 @@ static void actMusic(void) {
 static void autoLoad(void) {
     FILE *f = fopen(AUTO_FILE, "rb");
     autoSync = 0;
-    if (!f) return;
+    if (!f) {
+#ifndef NO_FIRST_RUN
+        firstOpen = 1;                        /* never asked before */
+#endif
+        return;
+    }
     int c = fgetc(f);
     autoSync = (c == '1');
     fclose(f);
@@ -17777,6 +17785,64 @@ static void homeInput(u32 down, u32 rep) {
     if (down & KEY_B) { /* HOME is the top level: B does nothing */ }
 }
 
+/* reads the cartridge at launch (or right after the first-launch question); stays quiet when there is none */
+static void startupSync(void) {
+    ledDefer = 1;
+    syncCart();
+    ledDefer = 0;
+    if (statusMsg == syncMsg && strncmp(syncMsg, "Synced", 6) == 0) {
+        snprintf(toastA, sizeof toastA, "Cartridge save data loaded");
+        snprintf(toastB, sizeof toastB, "%s", syncMsg);
+    } else if (svGen) {
+        snprintf(toastA, sizeof toastA, "Cartridge not read");
+        snprintf(toastB, sizeof toastB, "Showing the last saved copy of your game data");
+    }
+    toastT = toastA[0] ? 360 : 0;
+    if (strcmp(statusMsg, "No cartridge in the slot") == 0) statusMsg = "";
+}
+/* first launch: ask once whether to import the save automatically */
+static void drawFirstTop(void) {
+    C2D_TargetClear(topT, cBg);
+    C2D_SceneBegin(topT); curScrW = 400;
+    headerBar(25);
+    T(8, 1, 0.7f, cText, "WELCOME");
+    TC(200, 44, 0.75f, cGold, "HeartGold and SoulSilver");
+    TC(200, 72, 0.75f, cGold, "Companion");
+    TC(200, 116, 0.4f, cText, "Pokedex, encounter map, daily events, music,");
+    TC(200, 134, 0.4f, cText, "walkthrough, save info and Pokewalker planning.");
+    TC(200, 170, 0.4f, cGC, "This app never writes anything to your save.");
+    TC(200, 188, 0.36f, cDim, "It only reads it.");
+}
+static void drawFirstBottom(void) {
+    C2D_DrawRectSolid(0, 0, Z_PANEL, 320, 24, cRed);
+    TC(160, 3, 0.5f, cText, "AUTO-IMPORT");
+    TC(160, 36, 0.46f, cText, "Detect and import your save");
+    TC(160, 56, 0.46f, cText, "automatically?");
+    TC(160, 82, 0.34f, cDim, "When the app starts it reads the game cartridge");
+    TC(160, 96, 0.34f, cDim, "in the slot (if there is one) and loads your save.");
+    TC(160, 116, 0.34f, cGC, "Nothing is ever written to the save.");
+    C2D_DrawRectSolid(10, 142, Z_ROW, 142 , 40, cCursor);
+    C2D_DrawRectSolid(166, 142, Z_ROW, 142, 40, cPanel);
+    TC(81, 153, 0.42f, cText, "A: Yes, import");
+    TC(237, 153, 0.42f, cText, "B: No, I'll do it");
+    TC(160, 196, 0.34f, cDim, "You can change this any time in Settings and backup.");
+}
+static void firstAnswer(int yes) {
+    autoSync = yes ? 1 : 0;
+    autoSave();
+    firstOpen = 0;
+    if (yes) startupSync();
+}
+static void firstInput(u32 down) {
+    if (down & (KEY_A | KEY_Y)) firstAnswer(1);
+    else if (down & (KEY_B | KEY_X)) firstAnswer(0);
+    else if (down & KEY_TOUCH) {
+        touchPosition t;
+        hidTouchRead(&t);
+        if (t.py >= 142 && t.py < 182) firstAnswer(t.px < 160);
+    }
+}
+
 int main(void) {
     gfxInitDefault();
     romfsInit();
@@ -17828,20 +17894,8 @@ int main(void) {
     planCacheLoad();
     autoLoad();
     cryLoadCfg();
-    if (autoSync) {                         /* read the cartridge now; stay quiet when there isn't one */
-        ledDefer = 1;
-        syncCart();
-        ledDefer = 0;
-        if (statusMsg == syncMsg && strncmp(syncMsg, "Synced", 6) == 0) {
-            snprintf(toastA, sizeof toastA, "Cartridge save data loaded");
-            snprintf(toastB, sizeof toastB, "%s", syncMsg);
-        } else if (svGen) {
-            snprintf(toastA, sizeof toastA, "Cartridge not read");
-            snprintf(toastB, sizeof toastB, "Showing the last saved copy of your game data");
-        }
-        toastT = toastA[0] ? 360 : 0;
-        if (strcmp(statusMsg, "No cartridge in the slot") == 0) statusMsg = "";
-    } else if (svGen) {
+    if (autoSync) startupSync();
+    else if (svGen && !firstOpen) {
         snprintf(toastA, sizeof toastA, "Saved game data loaded");
         snprintf(toastB, sizeof toastB, "From the last cartridge sync (auto-import is off)");
         toastT = 360;
@@ -17873,6 +17927,7 @@ int main(void) {
         else if (rep & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT))
                                                   playSound(SND_MOVE);
 
+        if (firstOpen) { firstInput(down); goto synced; }
         if (homeOpen) { homeInput(down, rep); goto synced; }
         if (mapOpen) { mapInput(down, rep); goto synced; }
         if (toolOpen) { toolInput(down, rep); goto synced; }
@@ -18128,7 +18183,8 @@ synced:
         /* ---- draw ---- */
         C2D_TextBufClear(tbuf);
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-        if (homeOpen) drawHomeTop();
+        if (firstOpen) drawFirstTop();
+        else if (homeOpen) drawHomeTop();
         else if (mapOpen) drawMapTop();
         else if (toolOpen) drawToolTop();
         else if (musOpen) drawMusTop();

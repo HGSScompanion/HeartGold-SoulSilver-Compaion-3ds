@@ -1,3 +1,6 @@
+2.0.7
+- First launch: the app asks whether to detect and import your cartridge save automatically (A yes, B no, or touch), says it can be changed later in Settings and backup, and says the app never writes anything to your save. The answer is remembered.
+
 2.0.6
 - Rainbow LED flash is slower and cycles three times.
 - The LED flash now also shows when the save is imported as the app starts (it waits about a second after launch so the system does not turn it off).
