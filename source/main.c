@@ -14825,17 +14825,32 @@ static Result spiReadSave(int ir, u32 off, u8 *buf, u32 size) {
     return 0;
 }
 
-/* blinks the notification LED green for a moment (used when a save has been imported); silently does nothing when the LED can't be reached */
+/* flashes the notification LED through the rainbow, twice and quickly (used when a save has been imported); silently does nothing when the LED can't be reached */
 static int ledOk = -1;
 static void ledFlash(void) {
     if (ledOk < 0) ledOk = R_SUCCEEDED(mcuHwcInit()) ? 1 : 0;
     if (ledOk != 1) return;
     /* the pattern is 100 bytes: delay, smoothing, loopDelay, blinkSpeed, then 32 red, 32 green and 32 blue values
-       (built as plain bytes so it works with every libctru version, whatever the struct is called) */
+       (built as plain bytes so it works with every libctru version, whatever the struct is called).
+       Two colour cycles of 14 steps each, then dark for the last 4 steps. */
     unsigned char p[100];
     memset(p, 0, sizeof p);
-    p[0] = 5; p[1] = 0x20; p[2] = 0xFF; p[3] = 0;
-    for (int i = 0; i != 14; i++) p[4 + 32 + i] = 0xFF;   /* green stays on for the first 14 of the 32 steps (was 3 blips) */
+    p[0] = 4; p[1] = 0x10; p[2] = 0xFF; p[3] = 0;
+    for (int i = 0; i != 28; i++) {
+        float h = (float)(i % 14) / 14.0f * 6.0f;          /* hue 0..6 around the colour wheel */
+        int k = (int)h;
+        float f = h - (float)k;
+        unsigned char up = (unsigned char)(f * 255.0f), dn = (unsigned char)((1.0f - f) * 255.0f), r, g, b;
+        switch (k) {
+        case 0: r = 255; g = up; b = 0; break;
+        case 1: r = dn; g = 255; b = 0; break;
+        case 2: r = 0; g = 255; b = up; break;
+        case 3: r = 0; g = dn; b = 255; break;
+        case 4: r = up; g = 0; b = 255; break;
+        default: r = 255; g = 0; b = dn; break;
+        }
+        p[4 + i] = r; p[4 + 32 + i] = g; p[4 + 64 + i] = b;
+    }
     MCUHWC_SetInfoLedPattern((const void *)p);
 }
 static void syncCart(void) {
@@ -17660,9 +17675,9 @@ static void homeFollow(void) {
     if (homeRow >= homeScr + HOME_VIS) homeScr = homeRow - HOME_VIS + 1;
     if (homeScr < 0) homeScr = 0;
 }
-static const char *const homeName[HOME_ROWS] = { "Pokedex", "Encounter map", "Daily and weekly events", "Music explorer", "Game save tools", "Companion tools", "Exit app", "Settings and backup" };
+static const char *const homeName[HOME_ROWS] = { "Pokedex", "Encounter map", "Daily and weekly events", "Music explorer", "Game save tools", "Companion tools", "Settings and backup", "Exit app" };
 static const char *const homeSub[HOME_ROWS] = { "every Pokemon: stats, moves, evolutions, where to find them", "Town Map with wild Pokemon", "what is on today and this week (tick them off)",
-    "the game's own songs and jingles", "save info, Pokewalker, Hall of Fame, filters", "contests, Safari Zone, breeding, items, moves", "close the app", "sound, import, export and backup" };
+    "the game's own songs and jingles", "save info, Pokewalker, Hall of Fame, filters", "contests, Safari Zone, breeding, items, moves", "sound, import, export and backup", "close the app" };
 
 static void drawHomeTop(void) {
     C2D_TargetClear(topT, cBg);
@@ -17687,6 +17702,33 @@ static void drawHomeTop(void) {
     } else {
         TC(200, 120, 0.42f, cDim, "No game save loaded.");
         TC(200, 140, 0.38f, cDim, "Game save info > read the cartridge, or turn on auto-import.");
+    }
+}
+
+/* top screen of Settings and backup: what the app is, and a one-glance look at the loaded save */
+static void drawMenuTop(void) {
+    C2D_TargetClear(topT, cBg);
+    C2D_SceneBegin(topT); curScrW = 400;
+    headerBar(25);
+    T(8, 1, 0.7f, cText, "SETTINGS AND BACKUP");
+    TC(200, 32, 0.6f, cGold, "HeartGold and SoulSilver Companion");
+    TC(200, 56, 0.38f, cText, "A companion for Pokemon HeartGold and SoulSilver:");
+    TC(200, 72, 0.38f, cText, "Pokedex, encounter map, daily events, music,");
+    TC(200, 88, 0.38f, cText, "walkthrough, save info and Pokewalker planning.");
+    TC(200, 108, 0.36f, cDim, "Read your cartridge or import a save to see your own game.");
+    if (svGen) {
+        char name[24];
+        g4text(svGen + 0x64, 8, name, sizeof(name));
+        int jn = 0, kn = 0, se, ca;
+        for (int i = 0; i != 8; i++) { jn += (svGen[0x7E] >> i) & 1; kn += (svGen[0x83] >> i) & 1; }
+        dexCounts(1, 493, &se, &ca);
+        int np = svGen[0x94] > 6 ? 6 : svGen[0x94];
+        C2D_DrawRectSolid(40, 134, Z_PANEL, 320, 70, cPanel);
+        TC(200, 138, 0.5f, cText, "%s", name);
+        TC(200, 160, 0.4f, cText, "Play time %u:%02u   Party %d", rd16(svGen + 0x86), svGen[0x88], np);
+        TC(200, 178, 0.4f, cText, "Badges %d Johto + %d Kanto   Dex %d seen %d caught", jn, kn, se, ca);
+    } else {
+        TC(200, 160, 0.4f, cDim, "No game save loaded yet.");
     }
 }
 
@@ -17717,8 +17759,8 @@ static void homeAct(int r) {
     case 3: homeOpen = 0; musOpenScreen(); break;
     case 4: homeOpen = 0; infoOpen = 1; infoSec = 6; infoMenu = 1; infoMenuRow = 0; storyDet = 0; infoDetail = 0; infoWp = 0; infoCur = infoScr = 0; infoBuild(); break;
     case 5: homeOpen = 0; toolOpenScreen(0); break;
-    case 6: quitReq = 1; break;
-    default: homeOpen = 0; menuOpen = 1; menuRow = 0; menuHome = 1; break;
+    case 6: homeOpen = 0; menuOpen = 1; menuRow = 0; menuHome = 1; break;
+    default: quitReq = 1; break;
     }
 }
 
@@ -18087,6 +18129,7 @@ synced:
         else if (musOpen) drawMusTop();
         else if (infoOpen) drawInfoTop();
         else if (dxOpen) drawDexTop();
+        else if (menuOpen) drawMenuTop();
         else if (tab == TAB_COURSES) drawTopCourse();
         else if (tab == TAB_PLAN) drawTopPlan();
         else if (tab == TAB_NEXT) drawTopNext();

@@ -1,3 +1,8 @@
+2.0.5
+- Main menu: Exit app is now the last row, below Settings and backup.
+- Reading a save from the cartridge flashes the LED through the rainbow twice, quickly, instead of one green blink.
+- Settings and backup top screen no longer shows Pokewalker info: it shows a short description of the app and a one-screen overview of the loaded save.
+
 2.0.4
 - Pokedex detail view is now one list instead of pages: INFO, MATCHUPS, LEVEL UP, EGG TM HM, BREEDING, EVOLUTION, WHERE and OTHER GAMES are sections. A folds or unfolds the section under the cursor. Sections with more than 12 rows start folded and say "A: expand". L and R no longer change pages. X sorts Other games while the cursor is in that section.
 
