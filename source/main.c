@@ -14839,7 +14839,7 @@ static void ledFlash(void) {
        Three colour cycles of 10 steps each at a calmer pace, then dark for the last 2 steps. */
     unsigned char p[100];
     memset(p, 0, sizeof p);
-    p[0] = 8; p[1] = 0x10; p[2] = 0xFF; p[3] = 0;
+    p[0] = 24; p[1] = 0x10; p[2] = 0xFF; p[3] = 0;
     for (int i = 0; i != 30; i++) {
         float h = (float)(i % 10) / 10.0f * 6.0f;          /* hue 0..6 around the colour wheel */
         int k = (int)h;

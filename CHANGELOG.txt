@@ -1,3 +1,6 @@
+2.0.9
+- Rainbow LED flash runs three times slower (each colour cycle takes 3x as long).
+
 2.0.8
 - Pokedex detail: every section except Info starts collapsed.
 - Pokedex lists: pressing up at the top wraps to the bottom, and down at the bottom wraps to the top.
