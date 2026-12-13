@@ -1,3 +1,6 @@
+2.0.4
+- Pokedex detail view is now one list instead of pages: INFO, MATCHUPS, LEVEL UP, EGG TM HM, BREEDING, EVOLUTION, WHERE and OTHER GAMES are sections. A folds or unfolds the section under the cursor. Sections with more than 12 rows start folded and say "A: expand". L and R no longer change pages. X sorts Other games while the cursor is in that section.
+
 2.0.3
 - Pokedex WHERE page: gift Pokemon now say who gives them to you and where (starters, Eevee, Egg gifts, Game Corner and Prize Corner prizes, fossils, Shuckle, Tyrogue, Dratini and more).
 

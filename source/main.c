@@ -16572,8 +16572,7 @@ static int dxHowBits(int sp) {
 }
 static int dxOneTime(int sp) { return sp == 144 || sp == 145 || sp == 146 || sp == 150 || sp == 249 || sp == 250 || (sp >= 377 && sp <= 384); }
 static void dxBuildOther(void);
-static void dxBuild(void) {
-    dxN = 0;
+static void dxBuildPg(void) {
     const u8 *r = dxRec(dxSel);
     if (!r) return;
     if (dxPage == 0) {
@@ -16702,7 +16701,6 @@ static void dxBuild(void) {
             dxAdd(cDim, 0, "See OTHER GAMES (L/R) for where else to get it.", NULL);
         }
     }
-    dxCurFix();
 }
 /* where else a Pokemon can be had: Platinum, Emerald, FireRed / LeafGreen, one-off gifts and events (romfs/dexobt.bin) */
 #ifndef DEXOBT_FILE
@@ -16827,6 +16825,34 @@ static void dxBuildOther(void) {
 /* ================= Pokedex engine: list, filters, marks, Move Dex, Ability Dex and the save-data features ================= */
 static const char *const dxPageName[8] = { "INFO", "MATCHUPS", "LEVEL UP", "EGG, TM, HM", "BREEDING", "EVOLUTION", "WHERE (HGSS)", "OTHER GAMES" };
 #define DX_NP 8
+/* The detail view is one list: every page is a section that A folds or unfolds. Long sections start folded. */
+static int dxFlat = 1, dxSecInit = 0;
+static unsigned char dxSecOpen[DX_NP];
+static void dxBuild(void) {
+    dxN = 0;
+    if (!dxFlat) { dxBuildPg(); dxCurFix(); return; }
+    int save = dxPage;
+    for (int sc = 0; sc != DX_NP; sc++) {
+        int h = dxN;
+        dxAct = 9; dxActId = sc;
+        dxAdd(cCyan, 2, "", NULL);
+        dxPage = sc; dxBuildPg();
+        int cnt = dxN - h - 1;
+        if (!dxSecInit) dxSecOpen[sc] = (unsigned char)(sc == 0 || cnt <= 12);
+        if (h < DX_MAXROWS && dxr[h].act == 9) {
+            snprintf(dxr[h].l, sizeof dxr[h].l, "%s %s  (%d)", dxSecOpen[sc] ? "-" : "+", dxPageName[sc], cnt);
+            snprintf(dxr[h].r, sizeof dxr[h].r, "%s", dxSecOpen[sc] ? "A: collapse" : "A: expand");
+        }
+        if (!dxSecOpen[sc]) dxN = h + 1;
+    }
+    dxSecInit = 1; dxPage = save;
+    dxCurFix();
+}
+/* the section the cursor row belongs to */
+static int dxCurSec(void) {
+    for (int k = dxCur < dxN ? dxCur : dxN - 1; k >= 0; k--) if (dxr[k].act == 9 && dxr[k].hdr == 2) return dxr[k].id;
+    return 0;
+}
 static const unsigned short dxJoSp[256] = {152,153,154,155,156,157,158,159,160,16,17,18,21,22,163,164,19,20,161,162,172,25,26,10,11,12,13,14,15,165,166,167,168,74,75,76,41,42,169,173,35,36,174,39,40,175,176,27,28,23,24,206,179,180,181,194,195,92,93,94,201,95,208,69,70,71,187,188,189,46,47,60,61,62,186,129,130,118,119,79,80,199,43,44,45,182,96,97,63,64,65,132,204,205,29,30,31,32,33,34,193,469,191,192,102,103,185,202,48,49,123,212,127,214,109,110,88,89,81,82,100,101,190,424,209,210,37,38,58,59,234,183,184,50,51,56,57,52,53,54,55,66,67,68,236,106,107,237,203,128,241,240,126,238,124,239,125,122,235,83,177,178,211,72,73,98,99,213,120,121,90,91,222,223,224,170,171,86,87,108,463,114,465,133,134,135,136,196,197,116,117,230,207,225,220,221,473,216,217,231,232,226,227,84,85,77,78,104,105,115,111,112,198,228,229,218,219,215,200,137,233,113,242,131,138,139,140,141,142,143,1,2,3,4,5,6,7,8,9,144,145,146,243,244,245,147,148,149,246,247,248,249,250,150,151,251};
 static int dxRegion = 0;   /* 0 National dex, 1 HGSS (Johto) dex */
 static short dxJoNo[494];
@@ -16949,7 +16975,7 @@ static void dxListFix(void) {
     if (dxScr < 1) dxScr = 1;
 }
 /* ---- navigation stack ---- */
-typedef struct { short aux, id, cur, scr, sel, detail, page, pgscr, lscr; } DxNav;
+typedef struct { short aux, id, cur, scr, sel, detail, page, pgscr, lscr, sec; } DxNav;
 static DxNav dxStk[8];
 static int dxSP = 0;
 static void dxBuildAux(void);
@@ -16958,16 +16984,19 @@ static void dxPush(void) {
     DxNav *n = &dxStk[dxSP++];
     n->aux = (short)dxAux; n->id = (short)dxAuxId; n->cur = (short)dxCur; n->scr = (short)dxPgScr; n->sel = (short)dxSel;
     n->detail = (short)dxDetail; n->page = (short)dxPage; n->pgscr = (short)dxPgScr; n->lscr = (short)dxScr;
+    n->sec = 0; for (int i = 0; i != DX_NP; i++) n->sec = (short)(n->sec | (dxSecOpen[i] << i));
 }
 static void dxPop(void) {
     if (!dxSP) return;
     DxNav *n = &dxStk[--dxSP];
     dxAux = n->aux; dxAuxId = n->id; dxSel = n->sel; dxDetail = n->detail; dxPage = n->page; dxScr = n->lscr;
     dxCur = n->cur; dxPgScr = n->scr;
+    for (int i = 0; i != DX_NP; i++) dxSecOpen[i] = (unsigned char)((n->sec >> i) & 1);
+    dxSecInit = 1;
     if (dxAux) dxBuildAux(); else if (dxDetail) dxBuild();
 }
 static void dxGo(int aux, int id) { dxPush(); dxAux = aux; dxAuxId = id; dxCur = 0; dxPgScr = 0; dxBuildAux(); }
-static void dxGoSp(int sp) { dxPush(); dxAux = 0; dxSel = sp; dxSlot = 0; dxDetail = 1; dxPage = 0; dxCur = 0; dxPgScr = 0; dxBuild(); }
+static void dxGoSp(int sp) { dxPush(); dxAux = 0; dxSel = sp; dxSlot = 0; dxDetail = 1; dxPage = 0; dxCur = 0; dxPgScr = 0; dxSecInit = 0; dxBuild(); }
 static void dxApplyFilter(int f) {
     dxSP = 0; dxAux = 0; dxDetail = 0; dxFilt = f;
     dxRebuildList();
@@ -17335,7 +17364,7 @@ static void dxOpenAt(int sp) {
     if (!dxLoad()) return;
     if (!dxObt) { dxObtLoad(); dxEffort(); }
     dxRegion = 0; dxFilt = 0; dxRebuildList();
-    dxSel = sp; dxSlot = 0; dxDetail = 1; dxPage = 0; dxPgScr = 0; dxScr = sp > 5 ? sp - 5 : 1;
+    dxSel = sp; dxSlot = 0; dxDetail = 1; dxPage = 0; dxPgScr = 0; dxSecInit = 0; dxScr = sp > 5 ? sp - 5 : 1;
     dxBuild();
 }
 static void dxOpenScreen(void) {
@@ -17423,8 +17452,8 @@ static void dxDrawRows(void) {
         const DxRow *r = &dxr[k];
         float y = 27.0f + (float)i * 17;
         C2D_DrawRectSolid(0, y, Z_ROW, 320, 16, k == dxCur ? cCursor : (r->hdr ? cDark : ((i & 1) ? cRow : cPanel)));
-        TF(6, y + 1, 0.38f, r->r[0] ? 190 : 306, r->hdr ? cGold : r->col, "%s", r->l);
-        if (r->r[0]) TRF(314, y + 1, 0.36f, 150, r->hdr ? cGold : cDim, "%s", r->r);
+        TF(6, y + 1, 0.38f, r->r[0] ? 190 : 306, r->hdr == 2 ? cCyan : r->hdr ? cGold : r->col, "%s", r->l);
+        if (r->r[0]) TRF(314, y + 1, 0.36f, 150, r->hdr == 2 ? cCyan : r->hdr ? cGold : cDim, "%s", r->r);
     }
 }
 static void dxDrawWrap(float x, float y, float sc, u32 col, const char *txt, int w, int maxl) {
@@ -17502,10 +17531,16 @@ static void drawDexBottom(void) {
         TF(4, 226, 0.34f, 312, cDim, "A: details  X: dex  Y: filter  SELECT: menu  B: back");
         return;
     }
-    TC(160, 3, 0.5f, cText, dxPageName[dxPage]);
+    int cs = dxFlat ? dxCurSec() : dxPage;
+    TC(160, 3, 0.5f, cText, dxPageName[cs]);
     dxDrawRows();
-    TF(6, 216, 0.34f, 308, cDim, "L/R: page  A: open  SELECT: menu%s%s  B: back", dxSlotN[dxSel] > 0 ? "  Y: pic" : "", dxPage == 7 ? "  X: sort" : "");
-    TF(6, 228, 0.34f, 308, cDim, "%d / %d  %s", dxPage + 1, DX_NP, dxPageName[dxPage]);
+    if (dxFlat) {
+        TF(6, 216, 0.34f, 308, cDim, "A: open / expand  SELECT: menu%s%s  B: back", dxSlotN[dxSel] > 0 ? "  Y: pic" : "", cs == 7 ? "  X: sort" : "");
+        TF(6, 228, 0.34f, 308, cDim, "up/down: scroll  left/right: +-10  %s", dxPageName[cs]);
+    } else {
+        TF(6, 216, 0.34f, 308, cDim, "L/R: page  A: open  SELECT: menu%s%s  B: back", dxSlotN[dxSel] > 0 ? "  Y: pic" : "", dxPage == 7 ? "  X: sort" : "");
+        TF(6, 228, 0.34f, 308, cDim, "%d / %d  %s", dxPage + 1, DX_NP, dxPageName[dxPage]);
+    }
 }
 static void dxMenuCmd(int c) {
     int sp = dxSel;
@@ -17529,6 +17564,12 @@ static void dxMenuCmd(int c) {
 static void dxRowAct(void) {
     if (!dxN || dxCur < 0 || dxCur >= dxN) return;
     int a = dxr[dxCur].act, id = dxr[dxCur].id;
+    if (a == 9 && dxr[dxCur].hdr == 2) {
+        dxSecOpen[id] ^= 1; dxBuild();
+        for (int k = 0; k != dxN; k++) if (dxr[k].act == 9 && dxr[k].hdr == 2 && dxr[k].id == id) { dxCur = k; break; }
+        dxPgScr = dxCur; dxCurFix();
+        return;
+    }
     if (a == 1) dxGo(2, id);
     else if (a == 2) dxGo(4, id);
     else if (a == 3) dxGoSp(id);
@@ -17587,15 +17628,17 @@ static void dexInput(u32 down, u32 rep) {
         if (dxSel != prev) dxSlot = 0;
         if (pos < dxScr) dxScr = pos;
         if (pos >= dxScr + 11) dxScr = pos - 10;
-        if (down & KEY_A) { dxDetail = 1; dxPage = 0; dxPgScr = 0; dxCur = 0; dxBuild(); }
+        if (down & KEY_A) { dxDetail = 1; dxPage = 0; dxPgScr = 0; dxCur = 0; dxSecInit = 0; dxBuild(); }
         return;
     }
     if (down & KEY_SELECT) { dxGo(5, 0); return; }
     if ((down & KEY_Y) && dxSlotN[dxSel] > 0) dxSlot++;
     int pp = dxPage, rb = 0;
-    if (down & KEY_R) dxPage = (dxPage + 1) % DX_NP;
-    if (down & KEY_L) dxPage = (dxPage + DX_NP - 1) % DX_NP;
-    if ((down & KEY_X) && dxPage == 7) { dxSortMode = !dxSortMode; dxPgScr = 0; dxCur = 0; rb = 1; }
+    if (!dxFlat) {
+        if (down & KEY_R) dxPage = (dxPage + 1) % DX_NP;
+        if (down & KEY_L) dxPage = (dxPage + DX_NP - 1) % DX_NP;
+    }
+    if ((down & KEY_X) && (dxFlat ? dxCurSec() == 7 : dxPage == 7)) { dxSortMode = !dxSortMode; if (!dxFlat) { dxPgScr = 0; dxCur = 0; } rb = 1; }
     if (dxPage != pp) { dxPgScr = 0; dxCur = 0; rb = 1; }
     if (rb) dxBuild();
     dxRowsMove(rep);
