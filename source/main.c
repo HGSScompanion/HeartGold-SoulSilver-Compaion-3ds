@@ -17355,7 +17355,8 @@ static void drawDexTop(void) {
         snprintf(cap, sizeof cap, "%s%s%s", lb, lb[0] ? " - " : "", dxBackView ? "Back" : "Front");
         TC(sx + 62, 167, 0.36f, cDim, "%s", cap);
         TC(sx + 192, 167, 0.36f, cDim, "%s", cap);
-        TC(sx + 128, 178, 0.34f, cDim, "Y: next picture  (%d of %d)", dxPicIdx() + 1, dxSlotN[dxSel] * 2);
+        if (dxDetail) TC(sx + 128, 178, 0.34f, cDim, "Y: next picture  (%d of %d)", dxPicIdx() + 1, dxSlotN[dxSel] * 2);
+        else TC(sx + 128, 178, 0.34f, cDim, "%d pictures  (open the entry to browse)", dxSlotN[dxSel] * 2);
     }
     /* types */
     float tpx = 8;

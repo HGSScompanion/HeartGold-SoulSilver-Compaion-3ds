@@ -1,3 +1,6 @@
+2.0.1
+- Pokedex list: the top screen no longer says "Y: next picture" while Y opens the filter. The picture prompt only shows once you open an entry.
+
 2.0.0
 - Version scheme: the CIA title version stores the minor number in 6 bits (max 63), so 1.64 and later were installing as 1.0.0 / 1.1.0 / 1.2.0 in FBI. The app is now 2.0.0 so the installed version is correct and higher than every earlier build. make cia now stops with an error if a number would overflow.
 - Speed: Pokedex "how to get it" and wild-version lookups are computed once instead of scanning all 3,561 encounters for every row of every list.
