@@ -35,3 +35,6 @@ _spr_test.png
 romfs/dexobt.bin
 
 romfs/dexflv.bin
+
+# Game ROMs: never upload
+roms/
