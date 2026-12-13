@@ -253,4 +253,4 @@ HeartGold and SoulSilver Companion changelog   (version lives in source/version.
        - Planner reworked: a step requirement is the minimum steps taken that day (not paid per
          encounter); each radar try costs 10 W (200 steps). New "radar tries per stroll" setting.
        - CIA build fixed: complete exheader (missing cache syscalls and wrong service module IDs
-         made the CIA hang on the Homebrew splash screen). Author is now Spiritomb.
+         made the CIA hang on the Homebrew splash screen).
