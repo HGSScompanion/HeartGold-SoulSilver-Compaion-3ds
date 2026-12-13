@@ -191,6 +191,9 @@ cia: all
 #---------------------------------------------------------------------------------
 export PATH := $(PATH):/c/Program Files/GitHub CLI
 RELEASE_VER := $(shell sed -n 's/.*APP_VERSION[[:space:]]*"\([0-9.]*\)".*/\1/p' $(CURDIR)/source/version.h)
+ifneq ($(RELEASE_VER),$(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO))
+$(error source/version.h: APP_VERSION "$(RELEASE_VER)" does not match APP_VER_MAJOR/MINOR/MICRO $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO))
+endif
 release: cia
 	@command -v gh >/dev/null 2>&1 || { echo "gh (GitHub CLI) not found - install it and run: gh auth login"; exit 1; }
 	@gh release view v$(RELEASE_VER) >/dev/null 2>&1 || gh release create v$(RELEASE_VER) --title "v$(RELEASE_VER)" --notes "HGSS Companion v$(RELEASE_VER). See CHANGELOG.txt."
