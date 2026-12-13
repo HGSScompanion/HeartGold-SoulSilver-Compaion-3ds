@@ -1234,6 +1234,7 @@ static u32 groupCol(char g) { return g == 'A' ? cGA : (g == 'B' ? cGB : cGC); }
 /* ---------- text ---------- */
 /* align: 0 left, 1 right (x is the right edge), 2 centered.
    maxw > 0 shrinks the text so it never gets wider than maxw. */
+static float txZ = Z_FG;                            /* depth of the text being drawn (raised for text on top of a Z_TOP panel) */
 static void tx(int align, float x, float y, float s, float maxw, u32 col, const char *fmt, ...) {
     char b[200];
     va_list ap;
@@ -1257,7 +1258,7 @@ static void tx(int align, float x, float y, float s, float maxw, u32 col, const 
     if (lim > 0 && w > lim) { s = s * lim / w; w = lim; }
     if (align == 1) x -= w;
     else if (align == 2) x -= w / 2;
-    C2D_DrawText(&t, C2D_WithColor, x, y, Z_FG, s, s, col);
+    C2D_DrawText(&t, C2D_WithColor, x, y, txZ, s, s, col);
 }
 #define T(x, y, s, col, ...)        tx(0, (x), (y), (s), 0, (col), __VA_ARGS__)
 #define TR(x, y, s, col, ...)       tx(1, (x), (y), (s), 0, (col), __VA_ARGS__)
@@ -13573,6 +13574,7 @@ static void drawMapDetailTop(void) {
         }
     }
     C2D_DrawRectSolid(0, 214, Z_TOP, 400, 26, cDark);
+    txZ = Z_TOP + 0.05f;
     if (wSel >= 0) {
         const WorldPt *p = &worldPt[E->pt0 + wSel];
         static const char *const kns[9] = { "Trainer", "Item", "Hidden item", "Door", "Battle", "Gift", "Shop", "NPC", "Sign" };
@@ -13584,6 +13586,7 @@ static void drawMapDetailTop(void) {
     }
     TF(6, 229, 0.3f, 250, cDim, "%s%s  [SELECT: %s]", E->lab, n > 1 ? " (</>: floor)" : "", todLabel());
     TRF(394, 229, 0.3f, 150, cDim, "Y zoom x%d  X markers  B %s", z == 1 ? 2 : 1, wTeamOn ? "map" : (wBackVar >= 0 ? "back out" : "close"));
+    txZ = Z_FG;
 }
 static void drawMapDetailBottom(void) {
     const WorldEnt *E = worldCur(mapSel);
@@ -15435,8 +15438,10 @@ synced:
                 C2D_SceneBegin(topT); curScrW = 400;
                 C2D_DrawRectSolid(20, 196, Z_TOP, 360, 36, cDark);
                 C2D_DrawRectSolid(20, 196, Z_TOP + 0.01f, 360, 2, cGreen);
+                txZ = Z_TOP + 0.05f;
                 TC(200, 201, 0.42f, cText, "%s", toastA);
                 TC(200, 216, 0.32f, cDim, "%s", toastB);
+                txZ = Z_FG;
             }
         }
         C3D_FrameEnd(0);
