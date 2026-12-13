@@ -161,7 +161,7 @@ ifneq ($(ROMFS),)
 	export _3DSXFLAGS += --romfs=$(CURDIR)/$(ROMFS)
 endif
 
-.PHONY: all clean cia
+.PHONY: all clean cia release
 
 #---------------------------------------------------------------------------------
 # make cia : builds HGSSCompanion.cia (needs makerom and bannertool, see CIA-HOWTO.txt)
@@ -171,12 +171,28 @@ VERSION_MAJOR := $(shell sed -n 's/.*APP_VER_MAJOR[[:space:]]*\([0-9]*\).*/\1/p'
 VERSION_MINOR := $(shell sed -n 's/.*APP_VER_MINOR[[:space:]]*\([0-9]*\).*/\1/p' $(CURDIR)/source/version.h)
 VERSION_MICRO := $(shell sed -n 's/.*APP_VER_MICRO[[:space:]]*\([0-9]*\).*/\1/p' $(CURDIR)/source/version.h)
 
+CIA_VER := $(shell echo $$(( ($(VERSION_MAJOR) << 10) | ($(VERSION_MINOR) << 4) | $(VERSION_MICRO) )))
+
 cia: all
 	@command -v makerom >/dev/null 2>&1 || { echo "makerom not found - see CIA-HOWTO.txt"; exit 1; }
 	@command -v bannertool >/dev/null 2>&1 || { echo "bannertool not found - see CIA-HOWTO.txt"; exit 1; }
 	@bannertool makebanner -i banner.png -a audio.wav -o $(BUILD)/banner.bnr
-	@makerom -f cia -o $(TARGET).cia -target t -elf $(TARGET).elf -rsf app.rsf -icon $(TARGET).smdh -banner $(BUILD)/banner.bnr -exefslogo -major $(VERSION_MAJOR) -minor $(VERSION_MINOR) -micro $(VERSION_MICRO) -DAPP_VERSION_MAJOR=$(VERSION_MAJOR)
+	@echo "title version value: $(CIA_VER)  ($(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO))"
+	@makerom -f cia -o $(TARGET).cia -target t -elf $(TARGET).elf -rsf app.rsf -icon $(TARGET).smdh -banner $(BUILD)/banner.bnr -exefslogo -ver $(CIA_VER) -DAPP_VERSION_MAJOR=$(VERSION_MAJOR)
+	@sh tools/setver.sh $(TARGET).cia $(CIA_VER)
 	@echo built $(TARGET).cia version $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
+
+#---------------------------------------------------------------------------------
+# make release : builds the .3dsx and .cia, then creates (or updates) the GitHub
+# release "v<version>" and uploads both files. Needs the GitHub CLI (gh) signed in.
+#---------------------------------------------------------------------------------
+export PATH := $(PATH):/c/Program Files/GitHub CLI
+RELEASE_VER := $(shell sed -n 's/.*APP_VERSION[[:space:]]*"\([0-9.]*\)".*/\1/p' $(CURDIR)/source/version.h)
+release: cia
+	@command -v gh >/dev/null 2>&1 || { echo "gh (GitHub CLI) not found - install it and run: gh auth login"; exit 1; }
+	@gh release view v$(RELEASE_VER) >/dev/null 2>&1 || gh release create v$(RELEASE_VER) --title "v$(RELEASE_VER)" --notes "HGSS Companion v$(RELEASE_VER). See CHANGELOG.txt."
+	@gh release upload v$(RELEASE_VER) $(TARGET).3dsx $(TARGET).cia --clobber
+	@echo released v$(RELEASE_VER)
 
 #---------------------------------------------------------------------------------
 all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES)

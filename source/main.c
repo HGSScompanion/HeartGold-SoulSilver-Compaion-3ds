@@ -13422,6 +13422,87 @@ static void wWrap(float x, float y, u32 col, const char *t, int per, int maxl) {
         pos += n;
     }
 }
+#ifndef TRT_FILE
+#define TRT_FILE "romfs:/trteams.bin"
+#endif
+/* a trainer's full team (romfs/trteams.bin): level, ability, held item and the four moves of each Pokemon */
+typedef struct { unsigned char lv, abil; unsigned short sp, item, mv[4]; unsigned char a1, a2; } TrMon;
+static TrMon trM[6];
+static int trN = 0, trKey = -1, trOk = 0, wTeamOn = 0, trDbl = 0;
+static int trLoad(int kind, int ref) {
+    int key = kind * 4096 + ref;
+    if (key == trKey) return trOk;
+    trKey = key; trOk = 0; trN = 0; trDbl = 0;
+    FILE *f = fopen(TRT_FILE, "rb");
+    if (!f) return 0;
+    unsigned char h[8];
+    if (fread(h, 1, 8, f) == 8 && memcmp(h, "TRT1", 4) == 0) {
+        unsigned n = h[4] | (h[5] << 8), ns = h[6] | (h[7] << 8);
+        long id = ref;
+        if (kind == 4) {
+            unsigned short v = 0xFFFF;
+            id = -1;
+            if ((unsigned)ref < ns && fseek(f, 8 + 2 * ref, SEEK_SET) == 0 && fread(&v, 2, 1, f) == 1 && v != 0xFFFF) id = v;
+        }
+        unsigned o[2];
+        if (id >= 0 && (unsigned)id < n && fseek(f, (long)(8 + 2 * ns + 4 * id), SEEK_SET) == 0 && fread(o, 4, 2, f) == 2 && o[1] > o[0] + 2 && o[1] - o[0] <= 2 + 16 * 6) {
+            unsigned char b[2 + 16 * 6];
+            size_t k = o[1] - o[0];
+            if (fseek(f, (long)o[0], SEEK_SET) == 0 && fread(b, 1, k, f) == k) {
+                trN = b[0] > 6 ? 6 : b[0]; trDbl = b[1];
+                for (int i = 0; i != trN && 2 + 16 * i + 16 <= (int)k; i++) {
+                    const unsigned char *q = b + 2 + 16 * i;
+                    TrMon *m = &trM[i];
+                    m->lv = q[0]; m->abil = q[1]; m->sp = (unsigned short)(q[2] | (q[3] << 8)); m->item = (unsigned short)(q[4] | (q[5] << 8));
+                    for (int j = 0; j != 4; j++) m->mv[j] = (unsigned short)(q[6 + 2 * j] | (q[7 + 2 * j] << 8));
+                    m->a1 = q[14]; m->a2 = q[15];
+                    trOk = i + 1;
+                }
+            }
+        }
+    }
+    fclose(f);
+    if (trOk) trN = trOk;
+    return trOk;
+}
+static int trWanted(const WorldPt *p) { return p && (p->kind == 0 || p->kind == 4); }
+static void drawTeamTop(const WorldPt *p) {
+    const char *cls = "", *name = "";
+    int beaten = 0;
+    if (p->kind == 4) { cls = spTr[p->ref].cls; name = spTr[p->ref].name; }
+    else {
+        const MapInfo *I = &mapInfo[mapSel];
+        for (int i = I->t0; i != I->t0 + I->tn; i++) if (mapTr[i].id == p->ref) { cls = mapTr[i].cls; name = mapTr[i].name; break; }
+        beaten = wBeaten(p);
+    }
+    C2D_DrawRectSolid(0, 0, Z_BG, 400, 240, cBg);
+    C2D_DrawRectSolid(0, 0, Z_PANEL, 400, 22, cRed);
+    TF(6, 3, 0.45f, 300, cText, "%s %s%s", cls, name, beaten ? "  [beaten]" : "");
+    int have = trLoad(p->kind, p->ref);
+    TRF(394, 5, 0.34f, 90, cText, "%s", have && trDbl ? "double battle" : "");
+    if (!have) {
+        TC(200, 110, 0.4f, cDim, "Team data not found in the app.");
+        return;
+    }
+    for (int i = 0; i != trN; i++) {
+        const TrMon *m = &trM[i];
+        float x = (float)(i & 1) * 200.0f, y = 25.0f + (float)(i >> 1) * 71.0f;
+        C2D_DrawRectSolid(x + 2, y, Z_ROW, 196, 69, (i & 1) ? cRow : cPanel);
+        drawSpriteCell(m->sp, 0, x + 4, y + 3, 40, 1.0f);
+        const char *nm = dexNameOf(m->sp);
+        TF(x + 46, y + 2, 0.4f, 148, cGold, "Lv%d %s", m->lv, nm ? nm : "?");
+        char ab[64];
+        const char *a1 = abilityNames[m->a1], *a2 = abilityNames[m->a2];
+        if (m->abil == 1 || (m->abil == 0 && (m->a2 == 0 || m->a2 == m->a1))) snprintf(ab, sizeof ab, "%s", a1);
+        else if (m->abil == 2) snprintf(ab, sizeof ab, "%s", a2);
+        else snprintf(ab, sizeof ab, "%s / %s", a1, a2);
+        TF(x + 46, y + 15, 0.3f, 148, cCyan, "%s", ab);
+        TF(x + 46, y + 26, 0.3f, 148, cDim, "%s", m->item > 0 && m->item <= 536 ? itemNames[m->item] : "no item");
+        for (int j = 0; j != 4; j++) {
+            TF(x + 6 + (float)(j & 1) * 96.0f, y + 43 + (float)(j >> 1) * 11.0f, 0.3f, 92, cText, "%s", m->mv[j] >= 1 && m->mv[j] <= 467 ? moveNames[m->mv[j]] : "-");
+        }
+    }
+}
 static void wTeam(const char *cls, const char *name, int n, const unsigned char *lv, const unsigned short *sp, int beaten) {
     TF(4, 209, 0.34f, 312, cText, "%s %s%s", cls, name, beaten ? "  [beaten]" : "");
     char l1[96] = "", l2[96] = "";
@@ -13436,6 +13517,8 @@ static void wTeam(const char *cls, const char *name, int n, const unsigned char 
 }
 static void drawMapDetailTop(void) {
     const WorldEnt *E = worldCur(mapSel);
+    if (wTeamOn && !(E && wSel >= 0 && trWanted(&worldPt[E->pt0 + wSel]))) wTeamOn = 0;
+    if (wTeamOn) { drawTeamTop(&worldPt[E->pt0 + wSel]); return; }
     if (!E) { TC(200, 120, 0.42f, cDim, "No map view for this place."); return; }
     int err = worldLoad(E->file, E->w, E->h);
     if (err) {
@@ -13495,12 +13578,12 @@ static void drawMapDetailTop(void) {
         static const char *const kns[9] = { "Trainer", "Item", "Hidden item", "Door", "Battle", "Gift", "Shop", "NPC", "Sign" };
         const char *kn = kns[p->kind % 9];
         int lnk = wLink(E, p) >= 0;
-        TF(6, 216, 0.4f, 340, wCol(p, wBeaten(p)), "%s: %s%s%s", kn, p->lab, wBeaten(p) ? "  [beaten]" : "", lnk ? "   (A: go in)" : (p->kind >= 7 ? "   (A: read)" : ""));
+        TF(6, 216, 0.4f, 340, wCol(p, wBeaten(p)), "%s: %s%s%s", kn, p->lab, wBeaten(p) ? "  [beaten]" : "", lnk ? "   (A: go in)" : (p->kind >= 7 ? "   (A: read)" : (p->kind == 0 || p->kind == 4 ? "   (A: team)" : "")));
     } else {
         TF(6, 216, 0.4f, 340, cDim, "Nothing to show for this filter.");
     }
     TF(6, 229, 0.3f, 250, cDim, "%s%s  [SELECT: %s]", E->lab, n > 1 ? " (</>: floor)" : "", todLabel());
-    TRF(394, 229, 0.3f, 150, cDim, "Y zoom x%d  X markers  B %s", z == 1 ? 2 : 1, wBackVar >= 0 ? "back out" : "close");
+    TRF(394, 229, 0.3f, 150, cDim, "Y zoom x%d  X markers  B %s", z == 1 ? 2 : 1, wTeamOn ? "map" : (wBackVar >= 0 ? "back out" : "close"));
 }
 static void drawMapDetailBottom(void) {
     const WorldEnt *E = worldCur(mapSel);
@@ -13592,7 +13675,7 @@ static void drawMapDetailBottom(void) {
 }
 static void detailEnter(void) {
     if (!worldN[mapSel]) { statusMsg = "No map picture for this place"; return; }
-    mapDetail = 1; wTxt = 0; wFilter = 0; worldVar = 0; wBackVar = -1; worldSx = worldSy = 0; wFirstSel();
+    mapDetail = 1; wTxt = 0; wTeamOn = 0; wFilter = 0; worldVar = 0; wBackVar = -1; worldSx = worldSy = 0; wFirstSel();
 }
 static int wLow(const char *a, const char *b) {
     /* loose name match: one contains the other, ignoring case */
@@ -13618,7 +13701,7 @@ static void detailEnterAt(const MRow *r) {
             else if (r->pk == 1 || r->pk == 2) {
                 if (p->kind == r->pk && !strcmp(p->lab, r->l)) { hit = occ == r->po; occ++; }
             } else if (r->pk == 3) hit = (p->kind == 3 || p->kind == 6) && wLow(p->lab, r->l);
-            if (hit) { worldVar = f; wFilter = 0; wSel = i; wCenter = 1; worldSx = worldSy = 0; return; }
+            if (hit) { worldVar = f; wFilter = 0; wSel = i; wCenter = 1; worldSx = worldSy = 0; wTeamOn = trWanted(p); return; }
         }
     }
     statusMsg = "That spot is not on the picture";
@@ -13627,6 +13710,7 @@ static void detailInput(u32 down, u32 rep) {
     const WorldEnt *E = worldCur(mapSel);
     if (down & KEY_B) {
         if (wTxt) { wTxt = 0; return; }
+        if (wTeamOn) { wTeamOn = 0; return; }
         if (wBackVar >= 0) { worldVar = wBackVar; wSel = wBackSel; wBackVar = -1; wCenter = 1; worldSx = worldSy = 0; }
         else mapDetail = 0;
         return;
@@ -13642,6 +13726,7 @@ static void detailInput(u32 down, u32 rep) {
     if (down & KEY_A && E && wSel >= 0) {
         int f = wLink(E, &worldPt[E->pt0 + wSel]);
         if (worldPt[E->pt0 + wSel].kind >= 7) wTxt = !wTxt;
+        if (trWanted(&worldPt[E->pt0 + wSel])) wTeamOn = !wTeamOn;
         if (f >= 0) { wBackVar = (worldVar % worldN[mapSel] + worldN[mapSel]) % worldN[mapSel]; wBackSel = wSel; worldVar = f; worldSx = worldSy = 0; wFirstSel(); }
     }
     if (down & KEY_Y) { worldZoom = worldZoom == 1 ? 2 : 1; wCenter = wSel >= 0; }

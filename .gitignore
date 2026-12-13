@@ -21,3 +21,6 @@ gfx/*.png
 *.wav
 manifest*.json
 data/
+romfs/trteams.bin
+*.zip
+_hgss*.bundle

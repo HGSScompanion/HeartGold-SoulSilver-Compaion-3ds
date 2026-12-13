@@ -1,5 +1,10 @@
 HeartGold and SoulSilver Companion changelog   (version lives in source/version.h and shows in the app's Menu)
 
+1.46.0 Map > Detail: press A on a trainer or a gym leader / rival / boss battle to see their full team on the top screen:
+       each Pokemon's level, ability, held item and all four moves. Up/Down browse the next trainer's team, B returns to the
+       map. Opening a trainer from the Trainers list goes straight to the team. Abilities show both possibilities when the
+       game picks one at random. New romfs/trteams.bin (built by tools/trteams.py).
+
 1.45.0 The output files are now named HGSSCompanion.3dsx / HGSSCompanion.cia / HGSSCompanion.smdh instead of PokewalkerDex. Run
        make clean once after updating. The installed app, save folder and CSV format are unchanged, so the CIA still
        installs over the old one. Delete the old PokewalkerDex.* files if you like.
