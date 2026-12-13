@@ -1,5 +1,21 @@
 HeartGold and SoulSilver Companion changelog   (version lives in source/version.h and shows in the app's Menu)
 
+1.54.0 Encounter map: two new places, Pokeathlon Dome (all its floors and rooms) and Battle Frontier (the Frontier, its Pokemon Center,
+       Poke Mart, Move Tutor house and the Battle Factory, Hall, Castle and Arcade). Every person on the map now says something when you
+       pick them (ribbon givers, photographers, Nurse Joy, shop clerks, legendary Pokemon spots; people who only appear in story events say so).
+       The Kanto Power Plant now has a map picture (before and after repair), and the Elite Four rooms no longer show a striped strip.
+
+1.53.0 Daily and weekly events: every event now has a check box you can tick by hand (A, then Up/Down and A), including the ones the
+       save can tick for you; ticking one flips it, so a wrong automatic tick can be undone. The This week page now has check boxes on every
+       event too (they stay ticked until the week is over). The notification LED now blinks green when a save has been imported. Fixed stray
+       empty check boxes next to some headings on the Tools pages.
+
+1.52.0 HOME menu: the entries are larger (bigger text) and the list scrolls, with a scroll bar on the right.
+
+1.51.0 HOME menu: new "Daily and weekly events" entry (Today and This week, with the tick boxes). They are no longer inside Companion
+       tools. Fixed: on the Today page, Up/Down now moves the view one line at a time instead of jumping past most of the entries; the
+       highlight still hops to the next tick box that is on screen.
+
 1.50.0 Pressing B on any Pokewalker page (Courses, Items, Pokemon, Wishes, Planner, Next) now goes back to the HOME menu. B inside a
        course or detail view still just closes that view first.
 

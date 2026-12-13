@@ -46,6 +46,22 @@ def msgs_of(I,n):
             elif t[0].startswith(('GoTo','Call')) and t[0]!='CallStd' and t[-1] in lab: walk(t[-1],d+1)
     walk(L)
     return out
+
+RIB={'SHOCK':'Shock','RELAX':'Relax','CARELESS':'Careless','SMILE':'Smile','ALERT':'Alert','DOWNCAST':'Downcast','SNOOZE':'Snooze'}
+def fallback(I,n,sp):
+    sp=str(sp)
+    f=glob.glob(_R+'files/fielddata/script/scr_seq/scr_seq_*_%s.s'%I)
+    if not f: return []
+    t=open(f[0]).read();i=t.find('scr_seq_%s_%03d:'%(I,n))
+    if i<0: return []
+    j=t.find('\nscr_seq_',i+10);blk=t[i:j if j>0 else None]
+    m=re.search(r'MonHasRibbon \w+, \w+, RIBBON_(\w+)',blk)
+    if m: return ['Ribbon giver: if your lead Pokemon meets the condition, gives the %s Ribbon (once the Weekday Siblings are all met).'%RIB.get(m.group(1),m.group(1).title())]
+    if 'PhotoAlbumIsFull' in blk: return ['Photographer: takes a photo of you and your Pokemon for the Pokegear photo album.']
+    m=re.search(r'PlayCry SPECIES_(\w+)',blk)
+    if m and 'FOLLOWER_MON_STATIC' in sp: return ['%s (legendary Pokemon, battle it by talking to it).'%m.group(1).title()]
+    if 'PCWOMAN' in sp: return ['Nurse Joy: heals your Pokemon for free.']
+    return []
 NTXT=[];NTI={}
 def ntxt(msgs):
     s=' | '.join(msgs[:3])
@@ -64,10 +80,10 @@ for l in open(R+'include/constants/maps.h'):
     if m: ids[m.group(1)]=int(m.group(2))
 idname={v:k for k,v in ids.items()}
 man1=[x for x in json.load(open('/mnt/user-data/uploads/application/worldpack/manifest.json')) if x[2]>=0]
-man2=json.load(open('/mnt/user-data/uploads/application/manifest2.json'))
-Z1=np.load('/mnt/user-data/uploads/application/heights.npz');Z2=np.load('/mnt/user-data/uploads/application/heights2.npz')
+man2=json.load(open('/mnt/user-data/uploads/application/manifest2.json'))+json.load(open('/mnt/user-data/uploads/application/manifest3.json'))
+Z1=np.load('/mnt/user-data/uploads/application/heights.npz');Z2=np.load('/mnt/user-data/uploads/application/heights2.npz');Z3=np.load('/mnt/user-data/uploads/application/heights3.npz')
 def H(idx):
-    Z=Z1 if 'h%d'%idx in Z1.files else Z2
+    Z=Z1 if 'h%d'%idx in Z1.files else (Z2 if 'h%d'%idx in Z2.files else Z3)
     return Z['h%d'%idx],Z['o%d'%idx]
 # shops
 mart=open(R+'src/scrcmd_mart.c').read()
@@ -161,7 +177,7 @@ for gi,(loc,mid,idx,w,h,ox,oy) in enumerate(ents):
         sid=str(ob.get('scriptId'))
         m=re.match(r'_EV_scr_seq_%s_(\d+) \+ 1$'%re.escape(I),sid)
         if not m or ob.get('type')==1 and False: continue
-        ms=msgs_of(I,int(m.group(1)))
+        ms=msgs_of(I,int(m.group(1))) or fallback(I,int(m.group(1)),ob.get('spriteId',''))
         if ms: pts.append((*pos(ob['x'],ob['z']),7,ntxt(ms),'NPC: '+spr(ob.get('spriteId','NPC'))))
     for b in z.get('bgs',[]):
         sid=str(b.get('scriptId'))
