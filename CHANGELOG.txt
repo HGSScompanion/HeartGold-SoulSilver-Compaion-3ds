@@ -1,3 +1,7 @@
+2.0.6
+- Rainbow LED flash is slower and cycles three times.
+- The LED flash now also shows when the save is imported as the app starts (it waits about a second after launch so the system does not turn it off).
+
 2.0.5
 - Main menu: Exit app is now the last row, below Settings and backup.
 - Reading a save from the cartridge flashes the LED through the rainbow twice, quickly, instead of one green blink.

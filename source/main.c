@@ -14825,19 +14825,20 @@ static Result spiReadSave(int ir, u32 off, u8 *buf, u32 size) {
     return 0;
 }
 
-/* flashes the notification LED through the rainbow, twice and quickly (used when a save has been imported); silently does nothing when the LED can't be reached */
-static int ledOk = -1;
+/* flashes the notification LED through the rainbow three times (used when a save has been imported); silently does nothing when the LED can't be reached */
+static int ledOk = -1, ledDefer = 0, ledWait = 0;   /* ledDefer: at launch the flash waits until the app has been running a moment */
 static void ledFlash(void) {
+    if (ledDefer) { ledWait = 75; return; }
     if (ledOk < 0) ledOk = R_SUCCEEDED(mcuHwcInit()) ? 1 : 0;
     if (ledOk != 1) return;
     /* the pattern is 100 bytes: delay, smoothing, loopDelay, blinkSpeed, then 32 red, 32 green and 32 blue values
        (built as plain bytes so it works with every libctru version, whatever the struct is called).
-       Two colour cycles of 14 steps each, then dark for the last 4 steps. */
+       Three colour cycles of 10 steps each at a calmer pace, then dark for the last 2 steps. */
     unsigned char p[100];
     memset(p, 0, sizeof p);
-    p[0] = 4; p[1] = 0x10; p[2] = 0xFF; p[3] = 0;
-    for (int i = 0; i != 28; i++) {
-        float h = (float)(i % 14) / 14.0f * 6.0f;          /* hue 0..6 around the colour wheel */
+    p[0] = 8; p[1] = 0x10; p[2] = 0xFF; p[3] = 0;
+    for (int i = 0; i != 30; i++) {
+        float h = (float)(i % 10) / 10.0f * 6.0f;          /* hue 0..6 around the colour wheel */
         int k = (int)h;
         float f = h - (float)k;
         unsigned char up = (unsigned char)(f * 255.0f), dn = (unsigned char)((1.0f - f) * 255.0f), r, g, b;
@@ -17828,7 +17829,9 @@ int main(void) {
     autoLoad();
     cryLoadCfg();
     if (autoSync) {                         /* read the cartridge now; stay quiet when there isn't one */
+        ledDefer = 1;
         syncCart();
+        ledDefer = 0;
         if (statusMsg == syncMsg && strncmp(syncMsg, "Synced", 6) == 0) {
             snprintf(toastA, sizeof toastA, "Cartridge save data loaded");
             snprintf(toastB, sizeof toastB, "%s", syncMsg);
@@ -18119,6 +18122,8 @@ synced:
         if (tab == TAB_PLAN) planStep(2);
         if (sortMode && (tab == TAB_ITEMS || tab == TAB_POKEMON)) costStep(1);
         if (tab == TAB_NEXT) { planStep(2); buildNext(); }
+
+        if (ledWait > 0 && --ledWait == 0) ledFlash();
 
         /* ---- draw ---- */
         C2D_TextBufClear(tbuf);
