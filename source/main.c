@@ -15184,6 +15184,7 @@ int main(void) {
         if (menuOpen || logOpen) { menuInput(down, rep); goto synced; }
 
         buildRows();
+        int bWasDetail = inDetail;
 
         /* X: type-match bonus on every tab */
         if ((down & KEY_X) && tab == TAB_COURSES) { toggleBonus(); saveGame(); }
@@ -15328,6 +15329,8 @@ int main(void) {
                 if (down & KEY_B) { inDetail = 0; rebuildVis(); }
             }
         }
+
+        if ((down & KEY_B) && !bWasDetail) { homeOpen = 1; homeRow = 0; }   /* B on a Pokewalker page goes back to the HOME menu */
 
         if (down & KEY_TOUCH) {
             touchPosition t;

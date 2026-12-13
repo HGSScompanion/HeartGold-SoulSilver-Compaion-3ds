@@ -1,5 +1,11 @@
 HeartGold and SoulSilver Companion changelog   (version lives in source/version.h and shows in the app's Menu)
 
+1.50.0 Pressing B on any Pokewalker page (Courses, Items, Pokemon, Wishes, Planner, Next) now goes back to the HOME menu. B inside a
+       course or detail view still just closes that view first.
+
+1.49.0 The banner sound (HOME Menu) is now a stereo file: the mono version played back too fast and high on the console. New title ID
+       (UniqueId 0xF8D06) so the HOME Menu loads the new banner; delete the previous copy of the app in FBI after installing.
+
 1.48.0 The CIA has a new title ID (UniqueId 0xF8D05) so the HOME Menu loads the new banner sound (the healing jingle) instead of its saved
        copy of the old banner. Delete the old copy of the app in FBI (Titles > SD) after installing; settings and progress are kept
        because they live in 3ds/pokewalker on the SD card.

@@ -21,5 +21,5 @@ Notes
 - Save data, the CSV and the music are unchanged: they live on the SD card
   (3ds/pokewalker/ and 3ds/dspfirm.cdc), so the CIA and the .3dsx share the same save.
 - To update the app: build a new .cia and install it again over the old one (the
-  UniqueId in app.rsf must stay the same; it is 0xF8D05, changed from 0xF8D01 in 1.48.0).
+  UniqueId in app.rsf must stay the same; it is 0xF8D06, changed from 0xF8D01 in 1.49.0).
 - banner.png (256x128) and audio.wav (under 3 s) can be replaced with your own.

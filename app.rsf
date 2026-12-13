@@ -7,7 +7,7 @@ BasicInfo:
 
 TitleInfo:
   Category                : Application
-  UniqueId                : 0xF8D05
+  UniqueId                : 0xF8D06
 
 Option:
   UseOnSD                 : true # true if App is to be installed to SD
