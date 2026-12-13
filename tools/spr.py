@@ -28,6 +28,6 @@ def sprite(n,sp,k,shiny):
     rgba[px==0,3]=0
     return rgba
 if __name__=='__main__':
-    files,read=open_nds('../POKEMON_HG_IPKE01_00.nds'); n=narc(read('a/0/0/4'))
+    files,read=open_nds('../../shared/roms/POKEMON_HG_IPKE01_00.nds'); n=narc(read('a/0/0/4'))
     for sp,k in ((1,3),(25,3),(6,3),(1,1)):
         Image.fromarray(sprite(n,sp,k,0)).resize((320,160),Image.NEAREST).save('t_%d_%d.png'%(sp,k))

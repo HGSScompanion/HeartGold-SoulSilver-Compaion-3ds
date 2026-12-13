@@ -1,6 +1,6 @@
 import sys;sys.path.insert(0,'.')
 from spr import *
-files,read=open_nds('../POKEMON_HG_IPKE01_00.nds'); n=narc(read('a/0/0/4'))
+files,read=open_nds('../../shared/roms/POKEMON_HG_IPKE01_00.nds'); n=narc(read('a/0/0/4'))
 def frame(sp,shiny):
     k=3 if len(n[6*sp+3]) else 2
     s=n[6*sp+k]; d=dec(s[0x30:0x30+6400]); a=np.frombuffer(d,np.uint8)
