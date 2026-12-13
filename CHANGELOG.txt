@@ -1,3 +1,7 @@
+2.0.8
+- Pokedex detail: every section except Info starts collapsed.
+- Pokedex lists: pressing up at the top wraps to the bottom, and down at the bottom wraps to the top.
+
 2.0.7
 - First launch: the app asks whether to detect and import your cartridge save automatically (A yes, B no, or touch), says it can be changed later in Settings and backup, and says the app never writes anything to your save. The answer is remembered.
 

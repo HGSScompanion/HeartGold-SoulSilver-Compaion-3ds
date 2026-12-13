@@ -16849,7 +16849,7 @@ static void dxBuildOther(void) {
 /* ================= Pokedex engine: list, filters, marks, Move Dex, Ability Dex and the save-data features ================= */
 static const char *const dxPageName[8] = { "INFO", "MATCHUPS", "LEVEL UP", "EGG, TM, HM", "BREEDING", "EVOLUTION", "WHERE (HGSS)", "OTHER GAMES" };
 #define DX_NP 8
-/* The detail view is one list: every page is a section that A folds or unfolds. Long sections start folded. */
+/* The detail view is one list: every page is a section that A folds or unfolds. Only INFO starts open. */
 static int dxFlat = 1, dxSecInit = 0;
 static unsigned char dxSecOpen[DX_NP];
 static void dxBuild(void) {
@@ -16862,7 +16862,7 @@ static void dxBuild(void) {
         dxAdd(cCyan, 2, "", NULL);
         dxPage = sc; dxBuildPg();
         int cnt = dxN - h - 1;
-        if (!dxSecInit) dxSecOpen[sc] = (unsigned char)(sc == 0 || cnt <= 12);
+        if (!dxSecInit) dxSecOpen[sc] = (unsigned char)(sc == 0);
         if (h < DX_MAXROWS && dxr[h].act == 9) {
             snprintf(dxr[h].l, sizeof dxr[h].l, "%s %s  (%d)", dxSecOpen[sc] ? "-" : "+", dxPageName[sc], cnt);
             snprintf(dxr[h].r, sizeof dxr[h].r, "%s", dxSecOpen[sc] ? "A: collapse" : "A: expand");
@@ -17602,6 +17602,8 @@ static void dxRowAct(void) {
     else if (a >= 10 && a <= 21) { dxPop(); dxMenuCmd(a); }
 }
 static void dxRowsMove(u32 rep) {
+    if ((rep & KEY_DOWN) && dxN > 1 && dxCur >= dxN - 1) dxCur = -1;       /* past the last row: wrap to the top */
+    if ((rep & KEY_UP) && dxN > 1 && dxCur <= 0) dxCur = dxN;              /* above the first row: wrap to the bottom */
     if (rep & KEY_DOWN) dxCur++;
     if (rep & KEY_UP) dxCur--;
     if (rep & KEY_RIGHT) dxCur += 10;
