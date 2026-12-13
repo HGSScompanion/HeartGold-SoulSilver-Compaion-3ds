@@ -1,3 +1,6 @@
+2.0.2
+- make release now pushes your commits to GitHub before creating the release.
+
 2.0.1
 - Pokedex list: the top screen no longer says "Y: next picture" while Y opens the filter. The picture prompt only shows once you open an entry.
 

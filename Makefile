@@ -187,7 +187,8 @@ cia: all
 
 #---------------------------------------------------------------------------------
 # make release : builds the .3dsx and .cia, then creates (or updates) the GitHub
-# release "v<version>" and uploads both files. Needs the GitHub CLI (gh) signed in.
+# release "v<version>" and uploads both files. Also pushes your commits to GitHub first
+# (git push origin HEAD), so the tag lands on the pushed commit. Needs git and the GitHub CLI (gh) signed in.
 #---------------------------------------------------------------------------------
 export PATH := $(PATH):/c/Program Files/GitHub CLI
 RELEASE_VER := $(shell sed -n 's/.*APP_VERSION[[:space:]]*"\([0-9.]*\)".*/\1/p' $(CURDIR)/source/version.h)
@@ -196,6 +197,9 @@ $(error source/version.h: APP_VERSION "$(RELEASE_VER)" does not match APP_VER_MA
 endif
 release: cia
 	@command -v gh >/dev/null 2>&1 || { echo "gh (GitHub CLI) not found - install it and run: gh auth login"; exit 1; }
+	@git diff --quiet HEAD -- || echo "note: uncommitted changes are not pushed or released - commit them first if they belong in v$(RELEASE_VER)"
+	@echo "pushing to GitHub..."
+	@git push origin HEAD
 	@gh release view v$(RELEASE_VER) >/dev/null 2>&1 || gh release create v$(RELEASE_VER) --title "v$(RELEASE_VER)" --notes "HGSS Companion v$(RELEASE_VER). See CHANGELOG.txt."
 	@gh release upload v$(RELEASE_VER) $(TARGET).3dsx $(TARGET).cia --clobber
 	@echo released v$(RELEASE_VER)
