@@ -1,5 +1,7 @@
 HeartGold and SoulSilver Companion changelog   (version lives in source/version.h and shows in the app's Menu)
 
+1.44.0 The author name is now HGSScompanion (shown in the app's SMDH info and the README).
+
 1.43.0 Breeding helper: Y switches between Pokedex order and A-Z order, X jumps to the next starting letter. Game save info >
        Records: new POKEATHLON RECORDS rows (solo and link, 10 events, raw stored values, best first). The meaning of the
        values and the event order are not documented, so they are shown as plain numbers.

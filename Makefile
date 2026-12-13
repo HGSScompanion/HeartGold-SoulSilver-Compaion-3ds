@@ -34,7 +34,7 @@ include $(DEVKITARM)/3ds_rules
 TARGET		:=	PokewalkerDex
 APP_TITLE	:=	HeartGold and SoulSilver Companion
 APP_DESCRIPTION	:=	Pokewalker, save info, map and music for HGSS
-APP_AUTHOR	:=	Spiritomb
+APP_AUTHOR	:=	HGSScompanion
 BUILD		:=	build
 SOURCES		:=	source
 DATA		:=	data

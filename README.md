@@ -29,4 +29,4 @@ published here. Before building you need to generate them:
 You need to supply your own legally obtained ROM. Pokemon is a trademark of Nintendo, Creature Inc. and GAME FREAK inc.
 This project is unofficial and not affiliated with them.
 
-Author: Spiritomb. See `CHANGELOG.txt` for the version history.
+Author: HGSScompanion. See `CHANGELOG.txt` for the version history.
