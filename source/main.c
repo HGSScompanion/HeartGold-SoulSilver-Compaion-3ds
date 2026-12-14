@@ -17599,54 +17599,164 @@ static void dxBuildNeeded(void) {
     }
     if (dxN == 0 || (dxN == 1 && !dxMyVer)) dxAdd(cCyan, 0, "Nothing needed. Everything is caught or wild.", NULL);
 }
+/* ----- Living dex tags (shared/tools/add_living_tags.py): a Pokemon not stored is tagged Evolve (2 or more of
+   an earlier stage in its line are stored: a spare to evolve) or Breed (a member of its family that can have Eggs
+   is stored), each in its own colour; the still-needed list can show one tag only. Same rules as the phone app. ----- */
+#ifdef NSPEC
+#define LV_N NSPEC
+#else
+#define LV_N 493
+#endif
+#define LV_HAVE 0
+#define LV_EVOLVE 1
+#define LV_BREED 2
+#define LV_MISSING 3
+static int lvFilt = 0;                   /* still-needed list: 0 all, 1 Evolve, 2 Breed, 3 Missing */
+static short lvRootT[LV_N + 1];          /* first stage of each species' line */
+static u32 lvColEvo, lvColBrd;
+static void lvPrep(void) {
+    int dark = (int)(cBg & 0xff) < 0x80;  /* C2D colours keep red in the low byte */
+    lvColEvo = dark ? RGB(0x6c, 0xa6, 0xff) : RGB(0x1f, 0x5a, 0xc0);
+    lvColBrd = dark ? RGB(0xff, 0x9f, 0x43) : RGB(0xa8, 0x52, 0x00);
+    for (int sp = 1; sp <= LV_N; sp++) { int r = sp; for (int g = 0; g != 8 && dxPre[r]; g++) r = dxPre[r]; lvRootT[sp] = (short)r; }
+}
+/* can it be a parent? (not the Undiscovered egg group; Ditto only helps another parent) */
+static int lvCanBreed(int sp) { const u8 *r = dxRec(sp); return r && sp != 132 && (r[18] & 15) != 15; }
+/* genderless or male only: an Egg of its own family needs a Ditto */
+static int lvNeedsDitto(int sp) { const u8 *r = dxRec(sp); return r && (r[14] == 255 || r[14] == 0); }
+/* another line whose parents give Eggs of this line too: Nidoran F / M, Illumise / Volbeat, Manaphy -> Phione */
+static int lvAlsoRoot(int root) {
+    switch (root) { case 29: return 32; case 32: return 29; case 313: return 314; case 314: return 313; case 489: return 490; default: return 0; }
+}
+/* babies that hatch only when a parent holds an incense */
+static const char *lvIncense(int sp) {
+    switch (sp) {
+        case 298: return "Sea Incense"; case 360: return "Lax Incense"; case 406: return "Rose Incense"; case 433: return "Pure Incense";
+        case 438: return "Rock Incense"; case 439: return "Odd Incense"; case 440: return "Luck Incense"; case 446: return "Full Incense";
+        case 458: return "Wave Incense"; default: return NULL;
+    }
+}
+/* the tag of sp; *who: the spare (Evolve) or the parent (Breed); *ditto: the parents need a Ditto and none is stored */
+static int lvTag(const u8 *own, int sp, int *who, int *ditto) {
+    *who = 0; *ditto = 0;
+    if (own[sp]) return LV_HAVE;
+    for (int a = dxPre[sp], g = 0; a >= 1 && a <= LV_N && g != 8; a = dxPre[a], g++) if (own[a] >= 2) { *who = a; return LV_EVOLVE; }
+    if (sp == 490) return LV_MISSING;    /* Manaphy's Eggs hatch as Phione */
+    int roots[2] = { lvRootT[sp], lvAlsoRoot(lvRootT[sp]) }, best = 0, allDitto = 1;
+    for (int k = 0; k != 2; k++) {
+        if (roots[k] < 1 || roots[k] > LV_N) continue;
+        for (int s = 1; s <= LV_N; s++) if (lvRootT[s] == roots[k] && own[s] && lvCanBreed(s)) { if (!best || s < best) best = s; if (!lvNeedsDitto(s)) allDitto = 0; }
+    }
+    if (!best) return LV_MISSING;
+    *who = best; *ditto = allDitto && !own[132];
+    return LV_BREED;
+}
+/* the right-hand text of a row for sp (not stored) and its colour */
+static u32 lvText(const u8 *own, int sp, char *o, size_t n) {
+    int who, ditto, t = lvTag(own, sp, &who, &ditto);
+    const char *nm = dexNameOf(who) ? dexNameOf(who) : "?";
+    if (t == LV_EVOLVE) {
+        int want = 0;                    /* missing ones in the line that would use the same spare */
+        for (int d = 1; d <= LV_N; d++) {
+            if (own[d] || lvRootT[d] != lvRootT[who]) continue;
+            for (int a = dxPre[d], g = 0; a >= 1 && a <= LV_N && g != 8; a = dxPre[a], g++) if (own[a] >= 2) { want += a == who; break; }
+        }
+        if (want > own[who] - 1) snprintf(o, n, "evolve a spare %s (%d for %d)", nm, own[who] - 1, want);
+        else snprintf(o, n, "evolve a spare %s", nm);
+        return lvColEvo;
+    }
+    if (t == LV_BREED) {
+        const char *inc = lvIncense(sp);
+        if (inc) snprintf(o, n, "breed %s + %s", nm, inc);
+        else if (ditto) snprintf(o, n, "breed %s + a Ditto", nm);
+        else snprintf(o, n, "breed %s", nm);
+        return lvColBrd;
+    }
+    snprintf(o, n, "%s", dxCaught(sp) && dxEff[sp] > 19 ? "registered, trade it back" : dxHowLabel(sp));
+    return dxCaught(sp) ? cText : cDim;
+}
 /* Living Dex: one of every Pokemon in the boxes, in National Dex order, 30 to a box */
 static void dxBuildLiving(void) {
     snprintf(dxAuxTitle, sizeof dxAuxTitle, "LIVING DEX");
-    u8 own[494];
+    u8 own[LV_N + 1];
     dxOwned(own);
-    int have = 0, dup = 0, regNot = 0;
-    for (int sp = 1; sp <= 493; sp++) { if (own[sp]) have++; if (own[sp] > 1) dup += own[sp] - 1; if (dxCaught(sp) && !own[sp]) regNot++; }
+    lvPrep();
+    int have = 0, dup = 0, regNot = 0, cnt[4] = { 0, 0, 0, 0 }, nbox = (LV_N + 29) / 30;
+    for (int sp = 1; sp <= LV_N; sp++) {
+        int who, ditto;
+        cnt[lvTag(own, sp, &who, &ditto)]++;
+        if (own[sp]) have++;
+        if (own[sp] > 1) dup += own[sp] - 1;
+        if (dxCaught(sp) && !own[sp]) regNot++;
+    }
     dxTopN = 0;
     dxTop("Living Dex guide");
-    dxTop("Stored in your party and boxes: %d / 493", have);
-    dxTop("Still needed: %d     Spare duplicates: %d", 493 - have, dup);
+    dxTop("Stored in your party and boxes: %d / %d", have, LV_N);
+    dxTop("Still needed: %d     Spare duplicates: %d", LV_N - have, dup);
+    dxTop("Evolve: %d     Breed: %d     Missing: %d", cnt[LV_EVOLVE], cnt[LV_BREED], cnt[LV_MISSING]);
     dxTop("Caught in the Pokedex but not stored: %d", regNot);
     dxAdd(cGold, 1, "WHAT IS A LIVING DEX", NULL);
-    dxWrap(cDim, "One of every Pokemon kept in your boxes, in National Dex order. It needs 17 boxes of 30 (box 17 holds #481-#493). The plan below shows which boxes are done.", 52);
-    dxAdd(cGold, 1, "BOX PLAN (A: open a box)", "%d / 493", have);
-    for (int b = 0; b != 17; b++) {
-        int lo = b * 30 + 1, hi = b * 30 + 30 > 493 ? 493 : b * 30 + 30, c = 0;
+    char w[200];
+    snprintf(w, sizeof w, "One of every Pokemon kept in your boxes, in National Dex order. It needs %d boxes of 30 (box %d holds #%03d-#%03d). The plan below shows which boxes are done.", nbox, nbox, (nbox - 1) * 30 + 1, LV_N);
+    dxWrap(cDim, w, 52);
+    dxAdd(cGold, 1, "COLOURS", NULL);
+    dxAdd(cGC, 0, "Green: stored", NULL);
+    dxAdd(lvColEvo, 0, "Blue: Evolve", "2+ of an earlier stage stored");
+    dxAdd(lvColBrd, 0, "Orange: Breed", "a family member can have Eggs");
+    dxAdd(cGold, 1, "BOX PLAN (A: open a box)", "%d / %d", have, LV_N);
+    for (int b = 0; b != nbox; b++) {
+        int lo = b * 30 + 1, hi = b * 30 + 30 > LV_N ? LV_N : b * 30 + 30, c = 0;
         for (int sp = lo; sp <= hi; sp++) c += own[sp] != 0;
         char l[56]; snprintf(l, sizeof l, "Box %d   #%03d - #%03d", b + 1, lo, hi);
         dxAct = 30; dxActId = b;
-        dxAdd(c == hi - lo + 1 ? cCyan : c ? cText : cDim, 0, l, "%d / %d", c, hi - lo + 1);
+        dxAdd(c == hi - lo + 1 ? cGC : c ? cText : cDim, 0, l, "%d / %d", c, hi - lo + 1);
     }
-    /* easiest missing first */
-    short ord[494]; int n = 0;
-    for (int sp = 1; sp <= 493; sp++) if (!own[sp]) ord[n++] = (short)sp;
-    for (int i = 1; i < n; i++) { short v = ord[i]; int j = i - 1; while (j >= 0 && (dxEff[ord[j]] > dxEff[v] || (dxEff[ord[j]] == dxEff[v] && ord[j] > v))) { ord[j + 1] = ord[j]; j--; } ord[j + 1] = v; }
-    dxAdd(cGold, 1, "STILL NEEDED, EASIEST FIRST", "%d", n);
+    /* Evolve first, then Breed, then the rest easiest first */
+    static short ord[LV_N + 1];
+    static unsigned char tg[LV_N + 1];
+    int n = 0;
+    for (int sp = 1; sp <= LV_N; sp++) {
+        int who, ditto, t = lvTag(own, sp, &who, &ditto);
+        tg[sp] = (unsigned char)t;
+        if (t == LV_HAVE || (lvFilt && t != lvFilt)) continue;
+        ord[n++] = (short)sp;
+    }
+    for (int i = 1; i < n; i++) {
+        short v = ord[i]; int j = i - 1;
+        while (j >= 0 && (tg[ord[j]] > tg[v] || (tg[ord[j]] == tg[v] && (dxEff[ord[j]] > dxEff[v] || (dxEff[ord[j]] == dxEff[v] && ord[j] > v))))) { ord[j + 1] = ord[j]; j--; }
+        ord[j + 1] = v;
+    }
+    static const char *const fn[4] = { "All still needed", "Evolve", "Breed", "Missing" };
+    dxAdd(cGold, 1, "STILL NEEDED: EVOLVE, BREED, THEN EASIEST", "%d", n);
+    dxAct = 31; dxActId = 0;
+    dxAdd(lvFilt == 1 ? lvColEvo : lvFilt == 2 ? lvColBrd : cText, 0, "Show (A: change)", "%s", fn[lvFilt]);
     for (int i = 0; i != n; i++) {
         int sp = ord[i];
-        char l[56]; snprintf(l, sizeof l, "#%03d  %.40s", sp, (dexNameOf(sp) ? dexNameOf(sp) : "?"));
+        char l[56], rt[48]; snprintf(l, sizeof l, "#%03d  %.40s", sp, (dexNameOf(sp) ? dexNameOf(sp) : "?"));
+        u32 col = lvText(own, sp, rt, sizeof rt);
         dxAct = 3; dxActId = sp;
-        dxAdd(dxCaught(sp) ? cText : cDim, 0, l, "%s", dxCaught(sp) && dxEff[sp] > 19 ? "registered, trade it back" : dxHowLabel(sp));
+        dxAdd(col, 0, l, "%s", rt);
     }
-    if (!n) dxAdd(cCyan, 0, "Living Dex complete!", NULL);
+    if (!n) dxAdd(cGC, 0, lvFilt ? "None with this tag." : "Living Dex complete!", NULL);
 }
 static void dxBuildBox(int b) {
     snprintf(dxAuxTitle, sizeof dxAuxTitle, "LIVING DEX BOX %d", b + 1);
-    u8 own[494];
+    u8 own[LV_N + 1];
     dxOwned(own);
-    int lo = b * 30 + 1, hi = b * 30 + 30 > 493 ? 493 : b * 30 + 30, c = 0;
-    for (int sp = lo; sp <= hi; sp++) c += own[sp] != 0;
+    lvPrep();
+    int lo = b * 30 + 1, hi = b * 30 + 30 > LV_N ? LV_N : b * 30 + 30, c = 0, ne = 0, nb = 0;
+    for (int sp = lo; sp <= hi; sp++) { int who, ditto, t = lvTag(own, sp, &who, &ditto); c += t == LV_HAVE; ne += t == LV_EVOLVE; nb += t == LV_BREED; }
     dxTopN = 0;
     dxTop("Living Dex: box %d", b + 1);
     dxTop("#%03d - #%03d    %d / %d stored", lo, hi, c, hi - lo + 1);
+    dxTop("Evolve: %d     Breed: %d", ne, nb);
     for (int sp = lo; sp <= hi; sp++) {
-        char l[56]; snprintf(l, sizeof l, "%02d  #%03d  %.28s", sp - lo + 1, sp, (dexNameOf(sp) ? dexNameOf(sp) : "?"));
+        char l[56], rt[48]; snprintf(l, sizeof l, "%02d  #%03d  %.28s", sp - lo + 1, sp, (dexNameOf(sp) ? dexNameOf(sp) : "?"));
+        u32 col = cGC;
+        if (own[sp]) snprintf(rt, sizeof rt, "%s", own[sp] > 1 ? "stored (+spare)" : "stored");
+        else { col = lvText(own, sp, rt, sizeof rt); if (col == cDim) col = cText; }
         dxAct = 3; dxActId = sp;
-        dxAdd(own[sp] ? cGC : cText, 0, l, "%s", own[sp] ? (own[sp] > 1 ? "stored (+spare)" : "stored") : dxCaught(sp) ? "registered only" : dxHowLabel(sp));
+        dxAdd(col, 0, l, "%s", rt);
     }
 }
 static void dxBuildAux(void) {
@@ -17890,6 +18000,7 @@ static void dxRowAct(void) {
     else if (a == 2) dxGo(4, id);
     else if (a == 3) dxGoSp(id);
     else if (a == 30) dxGo(11, id);
+    else if (a == 31) { lvFilt = (lvFilt + 1) % 4; int c = dxCur; dxBuildAux(); dxCur = c; dxCurFix(); }
     else if (a >= 40 && a < 70) dxApplyFilter(a - 40);
     else if (a >= 10 && a <= 21) { dxPop(); dxMenuCmd(a); }
 }

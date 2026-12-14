@@ -1,3 +1,6 @@
+Version 2.8.0
+- Living Dex: a Pokemon you have not stored now shows how to get it from what you have. Evolve (blue): you store 2 or more of an earlier stage in its line, so a spare can evolve into it (when one spare would have to cover several missing Pokemon, it says so, e.g. "1 for 2"). Breed (orange): you store a member of its family that can have Eggs, so breed it and evolve the one that hatches (it says when a Ditto or an incense is needed). Stored ones stay green; full boxes are green too. The still-needed list shows Evolve first, then Breed, then the rest easiest first; its "Show" row (A) shows only Evolve, only Breed or only the missing ones. The box pages use the same colours and texts.
+
 Version 2.7.2
 - Sync with phone: no more frozen screen when it starts. A "Sync with phone" box shows right away with what is happening (getting ready, finding the phone, sending, with its progress bar; B cancels). The pairing code is remembered and no longer typed each time, so the system keyboard only opens the first time; hold R when choosing Sync with phone to type a new code, or L to type the phone's address and code.
 
