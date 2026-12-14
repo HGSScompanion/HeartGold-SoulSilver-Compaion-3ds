@@ -1,3 +1,6 @@
+Version 2.9.2
+- Ability Dex: every ability page now has an IN DETAIL section under the description, with the exact numbers and the special cases (for example what infatuation does for Cute Charm, what Sturdy blocks, which abilities change wild encounters).
+
 Version 2.9.1
 - Move Dex now lists moves as a table (Move, Type, Kind, Power, Acc, PP), the same as the other two companion apps. From the main menu, X switches between the Move Dex and the Ability Dex.
 

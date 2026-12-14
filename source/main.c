@@ -15,6 +15,7 @@
 #include <3ds/services/mcuhwc.h>
 #include "phonesend.h"
 #include "fieldnote.h"
+#include "abnote.h"
 #include "pokemon_t3x.h"
 #include "stroll_t3x.h"
 #include "sprites0_t3x.h"
@@ -17522,6 +17523,7 @@ static void dxBuildAbilDet(int ab) {
     dxTop("%s", abilityNames[ab]);
     dxAdd(cGold, 1, "DESCRIPTION", NULL);
     dxWrap(cText, dxFlvTxt(3, ab), 52);
+    { const char *nt = abilityNote(ab); if (nt[0]) { dxAdd(cGold, 1, "IN DETAIL", NULL); dxWrap(cText, nt, 52); } }
     int hdr = dxN, n = 0;
     dxAdd(cGold, 1, "POKEMON WITH THIS ABILITY", NULL);
     for (int sp = 1; sp <= 493; sp++) {
