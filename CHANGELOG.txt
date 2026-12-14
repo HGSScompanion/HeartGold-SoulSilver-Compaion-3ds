@@ -1,3 +1,6 @@
+Version 2.1.10
+- Send save to phone: fixed two compiler warnings (the typed address and pairing code are copied without snprintf); nothing changes on screen.
+
 Version 2.1.9
 - Items and gifts: new Items page for every item you cannot buy in a shop, labelled One time, Renewable or Pokewalker like the TMs and HMs page. Every source says whether it is a one time award or can be repeated: item balls, hidden items, gifts, Pokeathlon prizes, Bug-Catching Contest prizes, shard trades, Apricorns and Berries, items held by wild Pokemon, and Pokewalker courses
 - Long source lists on the TMs and HMs and Items pages scroll with L and R

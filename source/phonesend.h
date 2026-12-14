@@ -271,6 +271,13 @@ PH_FN void phNetDown(void) {
 /* 0 when the 3DS is not on a Wi-Fi network */
 PH_FN unsigned long phOwnIp(void) { return (unsigned long)gethostid(); }
 
+/* copies text that may be longer than the destination (cut short, always ended) */
+PH_FN void phCopy(char *d, size_t n, const char *s) {
+    size_t l = strlen(s);
+    if (l >= n) l = n - 1;
+    memcpy(d, s, l);
+    d[l] = 0;
+}
 /* asks for the phone's address and the pairing code (pre-filled with the last ones). 1 = confirmed */
 PH_FN int phAsk(char *ip, size_t ipn, char *code, size_t cn) {
     char b[32];
@@ -285,13 +292,13 @@ PH_FN int phAsk(char *ip, size_t ipn, char *code, size_t cn) {
     swkbdSetInitialText(&kb, ip);
     swkbdSetValidation(&kb, SWKBD_NOTEMPTY_NOTBLANK, 0, 0);
     if (swkbdInputText(&kb, b, sizeof b) != SWKBD_BUTTON_CONFIRM || !b[0]) return 0;
-    snprintf(ip, ipn, "%s", b);
+    phCopy(ip, ipn, b);
     swkbdInit(&kb, SWKBD_TYPE_NUMPAD, 2, 6);
     swkbdSetHintText(&kb, "Pairing code (shown in the phone app)");
     swkbdSetInitialText(&kb, code);
     swkbdSetValidation(&kb, SWKBD_NOTEMPTY_NOTBLANK, 0, 0);
     if (swkbdInputText(&kb, b, sizeof b) != SWKBD_BUTTON_CONFIRM || !b[0]) return 0;
-    snprintf(code, cn, "%s", b);
+    phCopy(code, cn, b);
     return 1;
 }
 #endif
