@@ -18231,6 +18231,9 @@ static void phWeekAns(unsigned long key, unsigned k, int flag, const char *tx, v
    or that changed; phone apps before 0.8.0 ask key 1 value 1 for the Pokedex pair. Right after the sync each
    wanted file goes in its own transfer (flag 2): "DSD1", app, file count, then per file a 16-byte name, a
    big-endian u32 size and the bytes. */
+#ifndef PH_NOTE
+#define PH_NOTE 8       /* a line of text in a list, not a tick */
+#endif
 #define PH_NDATA 11
 static const char *const phDataName[PH_NDATA + 1] = { "", "pokedex.bin", "dexflv.bin", "guide.bin", "dexobt.bin",
     "walker.bin", "mapenc.bin", "dexspr.bin", "cries.bin", "townmap.t3x", "npc.bin", "trteams.bin" };
@@ -18396,9 +18399,11 @@ static int phoneMore(void) {
     }
     char ip[24], code[16];
     phCfgLoad(PH_CFG, ip, sizeof ip, code, sizeof code);
+    struct sockaddr_in to = phS.sa;                     /* where the sync went (found on the Wi-Fi or typed) */
     phClose(&phS); phRelease(&phS);
     free(phImg); phImg = b.b;                           /* freed by phoneEnd */
     phStartSync(&phS, ip, PH_PORT, (unsigned long)phParseCode(code), 1, 2, nm, b.b, b.n, NULL, 0);
+    if (phS.state == PH_FIND && to.sin_addr.s_addr) phConnectTo(&phS, (unsigned long)to.sin_addr.s_addr, ntohs(to.sin_port));
     return phBusy(&phS);
 }
 #define WALKER_TIME SAVE_DIR "/walker.time"

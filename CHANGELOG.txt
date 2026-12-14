@@ -1,3 +1,6 @@
+Version 2.7.1
+- Sync with phone: the data files sent after a sync go to the same phone address the sync used (found on the Wi-Fi or typed), without looking for the phone again for each file.
+
 Version 2.7.0
 - Sync with phone: only the pairing code is typed now. The app finds the phone on the Wi-Fi by itself (it asks on the network and listens for the phone's signal for up to 2.5 seconds; the phone only answers a 3DS that has its code). If the phone is not found, the last typed address is tried. Hold L when choosing Sync with phone to type the phone's address as before (for networks that block this). Needs DS Companion 0.11.0 on the phone to be found; older phone apps still work with a typed address.
 
