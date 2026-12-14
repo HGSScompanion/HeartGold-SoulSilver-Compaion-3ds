@@ -18545,9 +18545,10 @@ static void phWeekAns(unsigned long key, unsigned k, int flag, const char *tx, v
 #ifndef PH_NOTE
 #define PH_NOTE 8       /* a line of text in a list, not a tick */
 #endif
-#define PH_NDATA 11
+#define PH_NDATA 14
 static const char *const phDataName[PH_NDATA + 1] = { "", "pokedex.bin", "dexflv.bin", "guide.bin", "dexobt.bin",
-    "walker.bin", "mapenc.bin", "dexspr.bin", "cries.bin", "townmap.t3x", "npc.bin", "trteams.bin" };
+    "walker.bin", "mapenc.bin", "dexspr.bin", "cries.bin", "townmap.t3x", "npc.bin", "trteams.bin",
+    "oak.bin", "regdex.bin", "places.bin" };
 static const char *phDataPath(int id) {
     switch (id) {
     case 1: return DEX_FILE;
@@ -18619,13 +18620,20 @@ static void phGenMapEnc(PhBuf *o) {
     phPut8(o, (unsigned long)na); for (int i = 0; i != na; i++) phPutLStr(o, mapAreaName[i]);
     phPut8(o, (unsigned long)nc); for (int i = 0; i != nc; i++) phPutLStr(o, mapCondName[i]);
 }
+/* regdex.bin: "REG1", u8 lists, per list: str name, u8 version mask (bit = version id: HeartGold 0, SoulSilver 1), u16 n,
+   u16 species[n] (the regional number of a species is its position + 1). Strings: u16 length + bytes. */
+static void phGenRegDex(PhBuf *o) {
+    phPutBytes(o, "REG1", 4); phPut8(o, 1);
+    phPutLStr(o, "Johto"); phPut8(o, 3); phPut16(o, 256);
+    for (int i = 0; i != 256; i++) phPut16(o, dxJoSp[i]);
+}
 /* the bytes of data file id (made now for 5, 6 and 9); *own: the caller frees *p */
 static int phDataGet(int id, unsigned char **p, unsigned long *n, int *own) {
     *p = NULL; *n = 0; *own = 0;
     if (id == 9) { *p = (unsigned char *)townmap_t3x; *n = (unsigned long)townmap_t3x_size; return 1; }
-    if (id == 5 || id == 6) {
+    if (id == 5 || id == 6 || id == 13) {
         PhBuf b = { 0 };
-        if (id == 5) phGenWalker(&b); else phGenMapEnc(&b);
+        if (id == 5) phGenWalker(&b); else if (id == 13) phGenRegDex(&b); else phGenMapEnc(&b);
         if (b.bad || !b.n) { phBufFree(&b); return 0; }
         *p = b.b; *n = b.n; *own = 1;
         return 1;

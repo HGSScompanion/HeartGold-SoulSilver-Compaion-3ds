@@ -1,3 +1,6 @@
+Version 2.11.0
+- Sync with phone: the phone can now ask for the Johto Pokedex list (regdex.bin), so it can show Johto numbers like this app does. Needs a newer phone app; older ones ignore it.
+
 Version 2.10.0
 - Map data now opens on an overview like the other two apps: place name, region and gym, the buildings, the wild Pokemon, and how many trainers (and how many you have beaten), items and hidden items are there
 - X steps through the old lists and back to the overview; A still opens the in-game map of the place
