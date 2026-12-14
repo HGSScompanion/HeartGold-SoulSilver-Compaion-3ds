@@ -1,3 +1,6 @@
+Version 2.7.0
+- Sync with phone: only the pairing code is typed now. The app finds the phone on the Wi-Fi by itself (it asks on the network and listens for the phone's signal for up to 2.5 seconds; the phone only answers a 3DS that has its code). If the phone is not found, the last typed address is tried. Hold L when choosing Sync with phone to type the phone's address as before (for networks that block this). Needs DS Companion 0.11.0 on the phone to be found; older phone apps still work with a typed address.
+
 Version 2.6.0
 - Sync with phone: the Pokewalker planner now syncs both ways too: unlocked courses, the wishlist and the planner settings (watts, weaken strategy, steps per stroll, steps per day, type bonus); newest change wins, change times in wunlock.time, wish.time and wplan.time. The watts log and the Recommended next actions page also go to the phone (to read). Needs DS Companion 0.9.0 on the phone.
 - Sync with phone: a phone answer applied before any tick time was read could write a broken ticks.time; fixed.

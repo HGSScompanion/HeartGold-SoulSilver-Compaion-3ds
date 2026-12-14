@@ -14,6 +14,12 @@
    count, items: u32 key, u8 value, u8 flags (PH_AUTO / PH_HEADER / PH_LOCKED), u32 change time
    (sender's clock, 0 = never changed), str label, str detail. str = u8 length + ASCII.
    The phone keeps the newest change of every tick and sends back the merged values in the 3DS's clock.
+   Finding the phone (UDP, so only the pairing code has to be typed): tag = CRC-32 of "DSC1" + code (u32).
+     3DS -> broadcast, port PH_FIND_PORT    "DSCQ", tag u32, app u8                 (asked every 400 ms)
+     phone -> the asking 3DS                 "DSCA", tag u32, TCP port u16
+     phone -> broadcast, port PH_BEACON_PORT "DSCB", tag u32, TCP port u16           (every second)
+   The first answer or beacon with the right tag gives the phone's address; after PH_FIND_MS without one,
+   the typed / remembered address is used if there is one.
    Everything is non-blocking: phStep() is called once per frame, so the screen keeps drawing and B cancels.
    Built on the PC with -DPH_HOST for the tests (plain POSIX sockets, no libctru). */
 #ifndef PHONESEND_H
@@ -50,9 +56,18 @@ PH_FN unsigned long phNowSec(void) { return (unsigned long)time(NULL) & 0xFFFFFF
 #define PH_REPLY_MS   15000     /* the phone reads the save before its last reply */
 #endif
 #define PH_IDLE_MS    10000     /* nothing moved while sending */
+#ifndef PH_FIND_MS
+#define PH_FIND_MS    2500      /* looking for the phone before the typed address is tried */
+#endif
+#ifndef PH_FIND_PORT
+#define PH_FIND_PORT  PH_PORT          /* UDP: the phone answers "DSCQ" here */
+#endif
+#ifndef PH_BEACON_PORT
+#define PH_BEACON_PORT (PH_PORT + 1)   /* UDP: the phone's "DSCB" beacons arrive here */
+#endif
 #define PH_SAVE_SIZE  0x80000
 #define PH_MAX_REPLY  0x40000   /* largest sync answer taken from the phone */
-enum { PH_OFF, PH_CONNECT, PH_HEADER, PH_WAIT_GO, PH_DATA, PH_WAIT_DONE, PH_WAIT_SYNC, PH_OK, PH_FAIL };
+enum { PH_OFF, PH_CONNECT, PH_HEADER, PH_WAIT_GO, PH_DATA, PH_WAIT_DONE, PH_WAIT_SYNC, PH_OK, PH_FAIL, PH_FIND };
 
 typedef struct {
     int state, sock, ver;
@@ -69,6 +84,11 @@ typedef struct {
     unsigned long long t;       /* deadline of the current step */
     struct sockaddr_in sa;      /* the phone */
     char msg[96];               /* what to show: progress, the phone's answer or the error */
+    int usock, bsock;           /* finding the phone: query socket, beacon socket (-1 = none) */
+    unsigned long tag, fallback;/* the code's tag; the typed address (network order, 0 = none) */
+    int port;                   /* the TCP port to use when the phone does not say */
+    unsigned long long findEnd, nextQ;
+    unsigned char app;
 } PhSend;
 
 /* CRC-32 (zlib / java.util.zip.CRC32) */
@@ -244,7 +264,11 @@ PH_FN void phStamp(const char *file, int text, long skip, unsigned mask, const c
 }
 
 /* ---- the transfer ---- */
-PH_FN void phClose(PhSend *p) { if (p->sock >= 0) { close(p->sock); p->sock = -1; } }
+PH_FN void phCloseFind(PhSend *p) {
+    if (p->usock >= 0) { close(p->usock); p->usock = -1; }
+    if (p->bsock >= 0) { close(p->bsock); p->bsock = -1; }
+}
+PH_FN void phClose(PhSend *p) { if (p->sock >= 0) { close(p->sock); p->sock = -1; } phCloseFind(p); }
 /* frees the buffers of a finished transfer (call after the answer was used) */
 PH_FN void phRelease(PhSend *p) { free(p->tail); free(p->reply); p->tail = p->reply = NULL; p->tailLen = p->replyLen = 0; }
 PH_FN int phFail(PhSend *p, const char *m) { snprintf(p->msg, sizeof p->msg, "%s", m); phClose(p); return p->state = PH_FAIL; }
@@ -263,12 +287,99 @@ PH_FN int phErrFail(PhSend *p, int e) {
 /* Starts a transfer; app: 1 HGSS, 2 DPPt, 3 BW; flags bit 0: rebuilt image. sync (may be NULL): the app's
    ticks, sent after the save (protocol version 2); the phone's answer is in p->reply / p->replyLen once
    the state is PH_OK. Then call phStep() every frame, and phRelease() when done. */
+/* the tag of a pairing code: CRC-32 of "DSC1" and the code (u32, big-endian) */
+PH_FN unsigned long phTag(unsigned long code) {
+    unsigned char b[8] = { 'D', 'S', 'C', '1', (unsigned char)(code >> 24), (unsigned char)(code >> 16), (unsigned char)(code >> 8), (unsigned char)code };
+    return phCrc32(b, 8);
+}
+/* opens the TCP connection to addr:port (network order address) */
+PH_FN int phConnectTo(PhSend *p, unsigned long addr, int port) {
+    phCloseFind(p);
+    p->sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (p->sock < 0) return phFail(p, "Could not open a network socket");
+    fcntl(p->sock, F_SETFL, fcntl(p->sock, F_GETFL, 0) | O_NONBLOCK);
+    memset(&p->sa, 0, sizeof p->sa);
+    p->sa.sin_family = AF_INET; p->sa.sin_port = htons((unsigned short)port); p->sa.sin_addr.s_addr = (uint32_t)addr;
+    unsigned long a = ntohl((uint32_t)addr);
+    snprintf(p->msg, sizeof p->msg, "Connecting to %lu.%lu.%lu.%lu ...   B: cancel", (a >> 24) & 255, (a >> 16) & 255, (a >> 8) & 255, a & 255);
+    p->t = phNowMs() + PH_CONNECT_MS;
+    if (connect(p->sock, (struct sockaddr *)&p->sa, sizeof p->sa) == 0) return p->state = PH_HEADER;
+    if (errno != EINPROGRESS && errno != EWOULDBLOCK && errno != EALREADY) return phErrFail(p, errno);
+    return p->state = PH_CONNECT;
+}
+/* a non-blocking UDP socket, bound to port (0 = any); -1 if it can't be made */
+PH_FN int phUdp(int port) {
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s < 0) return -1;
+    int one = 1;
+#if defined(SO_BROADCAST) && SO_BROADCAST != 0      /* libctru: not needed (defined as 0) */
+    setsockopt(s, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
+#endif
+#ifdef SO_REUSEADDR
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+#endif
+    (void)one;
+    struct sockaddr_in a; memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET; a.sin_port = htons((unsigned short)port); a.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(s, (struct sockaddr *)&a, sizeof a) != 0) { close(s); return -1; }
+    fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
+    return s;
+}
+/* the addresses the query goes to: everyone (255.255.255.255) and this network's broadcast address */
+PH_FN int phFindTargets(unsigned long *t) {
+    int n = 0;
+#ifdef PH_FIND_ADDR
+    unsigned long a; if (phParseIp(PH_FIND_ADDR, &a)) t[n++] = a;
+#else
+    t[n++] = htonl(INADDR_BROADCAST);
+#ifndef PH_HOST
+    unsigned long own = ntohl((uint32_t)gethostid());
+    if (own) t[n++] = htonl((uint32_t)((own & 0xFFFFFF00ul) | 0xFF));
+#endif
+#endif
+    return n;
+}
+/* one frame of looking: 1 when found (connecting), 0 still looking, -1 failed */
+PH_FN int phFindStep(PhSend *p) {
+    unsigned long long now = phNowMs();
+    if (p->usock >= 0 && now >= p->nextQ) {
+        unsigned char q[9] = { 'D', 'S', 'C', 'Q', (unsigned char)(p->tag >> 24), (unsigned char)(p->tag >> 16), (unsigned char)(p->tag >> 8), (unsigned char)p->tag, p->app };
+        unsigned long t[2]; int nt = phFindTargets(t);
+        for (int i = 0; i != nt; i++) {
+            struct sockaddr_in d; memset(&d, 0, sizeof d);
+            d.sin_family = AF_INET; d.sin_port = htons((unsigned short)PH_FIND_PORT); d.sin_addr.s_addr = (uint32_t)t[i];
+            sendto(p->usock, q, sizeof q, 0, (struct sockaddr *)&d, sizeof d);
+        }
+        p->nextQ = now + 400;
+    }
+    for (int k = 0; k != 2; k++) {
+        int s = k ? p->bsock : p->usock;
+        if (s < 0) continue;
+        for (int guard = 0; guard != 16; guard++) {
+            unsigned char b[32]; struct sockaddr_in from; socklen_t fl = sizeof from;
+            int n = (int)recvfrom(s, b, sizeof b, 0, (struct sockaddr *)&from, &fl);
+            if (n <= 0) break;
+            if (n < 10 || memcmp(b, k ? "DSCB" : "DSCA", 4) != 0) continue;
+            unsigned long tag = ((unsigned long)b[4] << 24) | ((unsigned long)b[5] << 16) | ((unsigned long)b[6] << 8) | b[7];
+            if (tag != p->tag) continue;
+            int port = (b[8] << 8) | b[9];
+            phConnectTo(p, (unsigned long)from.sin_addr.s_addr, port ? port : p->port);
+            return p->state == PH_FAIL ? -1 : 1;
+        }
+    }
+    if (now < p->findEnd) return 0;
+    if (p->fallback) { phConnectTo(p, p->fallback, p->port); return p->state == PH_FAIL ? -1 : 1; }
+    phFail(p, "Phone not found: is the phone app open on the same Wi-Fi? (Hold L to type its address)");
+    return -1;
+}
+
 PH_FN int phStartSync(PhSend *p, const char *ip, int port, unsigned long code, int app, int flags, const char *name,
                       const unsigned char *data, unsigned long size, const unsigned char *sync, unsigned long syncLen) {
     memset(p, 0, sizeof *p);
-    p->sock = -1; p->data = data; p->size = size; p->ver = sync ? 2 : 1;
-    unsigned long addr;
-    if (!phParseIp(ip, &addr)) return phFail(p, "Not an IP address: type it as the phone shows it");
+    p->sock = p->usock = p->bsock = -1; p->data = data; p->size = size; p->ver = sync ? 2 : 1;
+    unsigned long addr = 0;
+    if (ip && ip[0] && !phParseIp(ip, &addr)) addr = 0;     /* a half-typed address: look for the phone instead */
+    p->fallback = addr; p->port = port; p->tag = phTag(code); p->app = (unsigned char)app;
     if (sync) {
         p->tail = (unsigned char *)malloc(syncLen + 8);
         if (!p->tail) return phFail(p, "Out of memory");
@@ -288,15 +399,19 @@ PH_FN int phStartSync(PhSend *p, const char *ip, int port, unsigned long code, i
     }
     h[20] = (unsigned char)nl; memcpy(h + 21, name, nl);
     p->hdrLen = 21 + (int)nl;
-    p->sock = socket(AF_INET, SOCK_STREAM, 0);
-    if (p->sock < 0) return phFail(p, "Could not open a network socket");
-    fcntl(p->sock, F_SETFL, fcntl(p->sock, F_GETFL, 0) | O_NONBLOCK);
-    p->sa.sin_family = AF_INET; p->sa.sin_port = htons((unsigned short)port); p->sa.sin_addr.s_addr = (uint32_t)addr;
-    snprintf(p->msg, sizeof p->msg, "Connecting to %s ...   B: cancel", ip);
-    p->t = phNowMs() + PH_CONNECT_MS;
-    if (connect(p->sock, (struct sockaddr *)&p->sa, sizeof p->sa) == 0) return p->state = PH_HEADER;
-    if (errno != EINPROGRESS && errno != EWOULDBLOCK && errno != EALREADY) return phErrFail(p, errno);
-    return p->state = PH_CONNECT;
+    if (PH_FIND_MS > 0) {
+        p->usock = phUdp(0);
+        p->bsock = phUdp(PH_BEACON_PORT);
+    }
+    if (p->usock < 0 && p->bsock < 0) {                 /* no finding: the typed address only */
+        if (!addr) return phFail(p, "Not an IP address: type it as the phone shows it");
+        return phConnectTo(p, addr, port);
+    }
+    snprintf(p->msg, sizeof p->msg, "Looking for the phone ...   B: cancel");
+    p->findEnd = phNowMs() + PH_FIND_MS; p->nextQ = 0;
+    p->state = PH_FIND;
+    phFindStep(p);
+    return p->state;
 }
 /* the save only (protocol version 1) */
 PH_FN int phStart(PhSend *p, const char *ip, int port, unsigned long code, int app, int flags, const char *name, const unsigned char *data, unsigned long size) {
@@ -338,6 +453,9 @@ PH_FN int phSendSome(PhSend *p, const unsigned char *buf, unsigned long len, uns
 /* one frame of work; returns the state (PH_OK / PH_FAIL when finished) */
 PH_FN int phStep(PhSend *p) {
     switch (p->state) {
+    case PH_FIND:
+        phFindStep(p);
+        return p->state;
     case PH_CONNECT:
         /* Is the connection up? connect() again: done = EISCONN, still trying = EALREADY / EINPROGRESS.
            (poll + SO_ERROR is not used: on the 3DS SO_ERROR gives the console's own error numbers,
@@ -467,21 +585,25 @@ PH_FN void phCopy(char *d, size_t n, const char *s) {
     memcpy(d, s, l);
     d[l] = 0;
 }
-/* asks for the phone's address and the pairing code (pre-filled with the last ones). 1 = confirmed */
+/* asks for the pairing code (pre-filled with the last one). The phone is found on the Wi-Fi by itself;
+   with L held the phone's address is asked first too (used when the phone is not found). 1 = confirmed */
 PH_FN int phAsk(char *ip, size_t ipn, char *code, size_t cn) {
     char b[32];
-    if (!ip[0]) {                                   /* first time: the 3DS's own network, e.g. "192.168.1." */
-        unsigned long a = ntohl((uint32_t)phOwnIp());
-        snprintf(ip, ipn, "%lu.%lu.%lu.", (a >> 24) & 255, (a >> 16) & 255, (a >> 8) & 255);
-    }
     SwkbdState kb;
-    swkbdInit(&kb, SWKBD_TYPE_NUMPAD, 2, 15);
-    swkbdSetNumpadKeys(&kb, '.', 0);
-    swkbdSetHintText(&kb, "Phone address (shown in the phone app)");
-    swkbdSetInitialText(&kb, ip);
-    swkbdSetValidation(&kb, SWKBD_NOTEMPTY_NOTBLANK, 0, 0);
-    if (swkbdInputText(&kb, b, sizeof b) != SWKBD_BUTTON_CONFIRM || !b[0]) return 0;
-    phCopy(ip, ipn, b);
+    hidScanInput();
+    if (hidKeysHeld() & KEY_L) {
+        if (!ip[0]) {                                   /* first time: the 3DS's own network, e.g. "192.168.1." */
+            unsigned long a = ntohl((uint32_t)phOwnIp());
+            snprintf(ip, ipn, "%lu.%lu.%lu.", (a >> 24) & 255, (a >> 16) & 255, (a >> 8) & 255);
+        }
+        swkbdInit(&kb, SWKBD_TYPE_NUMPAD, 2, 15);
+        swkbdSetNumpadKeys(&kb, '.', 0);
+        swkbdSetHintText(&kb, "Phone address (shown in the phone app)");
+        swkbdSetInitialText(&kb, ip);
+        swkbdSetValidation(&kb, SWKBD_NOTEMPTY_NOTBLANK, 0, 0);
+        if (swkbdInputText(&kb, b, sizeof b) != SWKBD_BUTTON_CONFIRM || !b[0]) return 0;
+        phCopy(ip, ipn, b);
+    }
     swkbdInit(&kb, SWKBD_TYPE_NUMPAD, 2, 6);
     swkbdSetHintText(&kb, "Pairing code (shown in the phone app)");
     swkbdSetInitialText(&kb, code);
