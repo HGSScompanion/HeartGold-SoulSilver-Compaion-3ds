@@ -1,3 +1,6 @@
+Version 2.1.5
+- Pokedex pages: the detail pages and the Move Dex and Ability Dex lists show 8 rows with bigger text, as the Pokedex list does
+
 Version 2.1.4
 - Pokedex list: 8 rows instead of 11, with bigger names and bigger type labels (full type names now)
 

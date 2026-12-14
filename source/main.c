@@ -16363,6 +16363,7 @@ static void toolInput(u32 down, u32 rep) {
 #define DEXSPR_FILE "romfs:/dexspr.bin"
 #endif
 #define DX_LIST_ROWS 8       /* rows of the Pokedex list: fewer rows, bigger text */
+#define DX_ROWS 8            /* rows of the detail pages and the Move / Ability lists */
 static int dxSel = 1, dxScr = 0, dxDetail = 0, dxPage = 0, dxPgScr = 0, dxSlot = 0, dxTexSlot = -1, dxTexOk = 0;
 static u8 *dxBin = NULL;
 static size_t dxLen = 0;
@@ -16560,6 +16561,7 @@ static const char *dxFlvTxt(int kind, int i) {
 }
 /* adds text broken into rows of at most w characters */
 static void dxWrap(u32 col, const char *txt, int w) {
+    w = w * 19 / 25;                  /* the rows use bigger text, so fewer characters fit */
     int n = (int)strlen(txt), p = 0;
     while (p < n) {
         int e = p + w;
@@ -17176,8 +17178,8 @@ static void dxCurFix(void) {
     if (dxCur >= dxN) dxCur = dxN - 1;
     if (dxCur < 0) dxCur = 0;
     if (dxCur < dxPgScr) dxPgScr = dxCur;
-    if (dxCur >= dxPgScr + 11) dxPgScr = dxCur - 10;
-    int mx = dxN > 11 ? dxN - 11 : 0;
+    if (dxCur >= dxPgScr + DX_ROWS) dxPgScr = dxCur - DX_ROWS + 1;
+    int mx = dxN > DX_ROWS ? dxN - DX_ROWS : 0;
     if (dxPgScr > mx) dxPgScr = mx;
     if (dxPgScr < 0) dxPgScr = 0;
 }
@@ -17614,14 +17616,16 @@ static void drawDexTop(void) {
     TR(390, 184, 0.4f, cText, "Total %d", tot);
 }
 static void dxDrawRows(void) {
-    for (int i = 0; i != 11; i++) {
+    for (int i = 0; i != DX_ROWS; i++) {
         int k = dxPgScr + i;
         if (k >= dxN) break;
         const DxRow *r = &dxr[k];
-        float y = 27.0f + (float)i * 17;
-        C2D_DrawRectSolid(0, y, Z_ROW, 320, 16, k == dxCur ? cCursor : (r->hdr ? cDark : ((i & 1) ? cRow : cPanel)));
-        TF(6, y + 1, 0.38f, r->r[0] ? 190 : 306, r->hdr == 2 ? cCyan : r->hdr ? cGold : r->col, "%s", r->l);
-        if (r->r[0]) TRF(314, y + 1, 0.36f, 150, r->hdr == 2 ? cCyan : r->hdr ? cGold : cDim, "%s", r->r);
+        float y = 27.0f + (float)i * 23.5f;
+        float lm = 306, rm = 150;
+        if (r->r[0]) { int a = (int)strlen(r->l), b = (int)strlen(r->r); lm = 304.0f * (float)a / (float)(a + b); if (lm < 40) lm = 40; rm = 304.0f - lm; }
+        C2D_DrawRectSolid(0, y, Z_ROW, 320, 22.5f, k == dxCur ? cCursor : (r->hdr ? cDark : ((i & 1) ? cRow : cPanel)));
+        TF(6, y + 3, 0.5f, lm, r->hdr == 2 ? cCyan : r->hdr ? cGold : r->col, "%s", r->l);
+        if (r->r[0]) TRF(314, y + 4, 0.46f, rm, r->hdr == 2 ? cCyan : r->hdr ? cGold : cDim, "%s", r->r);
     }
 }
 static void dxDrawWrap(float x, float y, float sc, u32 col, const char *txt, int w, int maxl) {
