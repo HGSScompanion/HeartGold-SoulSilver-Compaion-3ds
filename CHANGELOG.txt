@@ -1,3 +1,6 @@
+Version 2.4.0
+- Sync with phone: when the phone app (DS Companion 0.7.0) has no Pokedex data yet, the app sends it right after the sync: pokedex.bin and dexflv.bin (about 200 KB, made from your own cartridge). The phone then shows each Pokemon's types, base stats, abilities, damage taken, evolutions, breeding and training data, and its level-up, egg and TM / HM moves. This happens once; the data stays on the phone.
+
 Version 2.3.0
 - Sync with phone: the ticks of the Today and This week pages now sync both ways (newest change wins; change times in ticks.time). The phone app (DS Companion 0.6.0) shows both lists; a tick there comes back at the next sync of the same day (Today) or week (This week). Rows the save marks done can still be unticked, as on the 3DS. Today's rows on the This week list tick on the Today list.
 

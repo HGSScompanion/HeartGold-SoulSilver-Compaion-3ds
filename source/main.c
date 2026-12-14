@@ -14982,6 +14982,7 @@ static unsigned char *phImg = NULL;      /* save image being sent when it had to
 static char phMsg[96];
 static int phoneBuildSync(PhBuf *b);
 static int phoneApplySync(const unsigned char *p, unsigned long n);
+static int phoneMore(void);              /* after a good sync: 1 when a second transfer started (data the phone asked for) */
 static void phoneEnd(void) { phClose(&phS); phRelease(&phS); phBufFree(&phSync); phNetDown(); free(phImg); phImg = NULL; }
 static void phoneShow(void) { snprintf(phMsg, sizeof phMsg, "%s", phS.msg); statusMsg = phMsg; }
 static void phoneSend(void) {
@@ -15014,7 +15015,10 @@ static int phoneTick(u32 down) {
     if (!phBusy(&phS)) {
         if (phS.state == PH_OK) {
             if (phS.reply && phoneApplySync(phS.reply, phS.replyLen) < 0) statusMsg = "The phone's ticks could not be read: nothing changed";
-            else ledFlash();
+            else {
+                ledFlash();
+                if (phoneMore()) { phoneShow(); return 1; }
+            }
         }
         phoneEnd();
     }
@@ -15027,8 +15031,8 @@ static void phoneBar(float y) {
 }
 static void phoneHelpTop(void) {
     TC(200, 52, 0.42f, cGold, "SYNC WITH PHONE");
-    TC(200, 70, 0.36f, cText, "Sends your save, Story, Today and week ticks and marks");
-    TC(200, 84, 0.36f, cText, "to the phone app and takes back the ticks changed there.");
+    TC(200, 70, 0.36f, cText, "Sends your save, Story, ticks and marks to the phone");
+    TC(200, 84, 0.36f, cText, "and takes back the ticks changed there.");
     TC(200, 102, 0.34f, cDim, "Open the phone app, press A here, type its address and code.");
     TC(200, 116, 0.34f, cDim, "Same 2.4 GHz Wi-Fi (not a guest network), or the phone's hotspot.");
 }
@@ -18219,6 +18223,46 @@ static void phWeekAns(unsigned long key, unsigned k, int flag, const char *tx, v
     if (a->time) phKTSet(key, a->time);
     a->hit = 1;
 }
+/* The Pokedex data for the phone (pokedex.bin and dexflv.bin from this app's romfs, made from the user's own
+   cartridge), sent once, right after a sync in which the phone asked for it (list "need", key 1). Package:
+   "DSD1", app, file count, then per file a 16-byte name, a big-endian u32 size and the bytes. */
+static int phWantDex = 0;
+static int phDexAdd(PhBuf *o, const char *name, const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    char nm[16];
+    memset(nm, 0, sizeof nm);
+    memcpy(nm, name, strlen(name) < 15 ? strlen(name) : 15);
+    phPutBytes(o, nm, 16); phPut32(o, (unsigned long)n);
+    unsigned char buf[4096];
+    long left = n;
+    while (left > 0) {
+        size_t k = fread(buf, 1, left > (long)sizeof buf ? sizeof buf : (size_t)left, f);
+        if (!k) break;
+        phPutBytes(o, buf, (unsigned long)k);
+        left -= (long)k;
+    }
+    fclose(f);
+    return left == 0 && n > 0;
+}
+static int phoneMore(void) {
+    if (!phWantDex) return 0;
+    phWantDex = 0;
+    PhBuf b = { 0 };
+    phPutBytes(&b, "DSD1", 4); phPut8(&b, 1); phPut8(&b, 2);
+    if (!phDexAdd(&b, "pokedex.bin", DEX_FILE) || !phDexAdd(&b, "dexflv.bin", DEXFLV_FILE) || b.bad) {
+        phBufFree(&b);
+        statusMsg = "Synced; the Pokedex data could not be read from the app";
+        return 0;
+    }
+    char ip[24], code[16];
+    phCfgLoad(PH_CFG, ip, sizeof ip, code, sizeof code);
+    phClose(&phS); phRelease(&phS);
+    free(phImg); phImg = b.b;                    /* freed by phoneEnd */
+    phStartSync(&phS, ip, PH_PORT, (unsigned long)phParseCode(code), 1, 2, "HGSS Companion " APP_VERSION " Pokedex data", b.b, b.n, NULL, 0);
+    return phBusy(&phS);
+}
 #define WALKER_TIME SAVE_DIR "/walker.time"
 #define PH_NWALK (NUM_COURSES * MAX_POKE)
 /* save.bin: 6 header bytes, then caught[course][slot] */
@@ -18262,6 +18306,7 @@ typedef struct { unsigned long *mt, *wt; int ticks; } PhApplyCtx;
 static void phoneApplyItem(const char *list, unsigned long key, unsigned value, unsigned long time, void *ctx) {
     PhApplyCtx *c = (PhApplyCtx *)ctx;
     if (!strcmp(list, "dexmark") && key >= 1 && key <= 493) { dxMark[key] = (u8)(value & 3); c->mt[key] = time; }
+    else if (!strcmp(list, "need") && key == 1) phWantDex = 1;
     else if (!strcmp(list, "today") || !strcmp(list, "week")) {
         PhTickAns a = { key, time, (int)(value & 1), 0 };
         if (list[0] == 't') phTodayRows(phTodayAns, &a); else phWeekRows(phWeekAns, &a);
@@ -18276,6 +18321,7 @@ static void phoneApplyItem(const char *list, unsigned long key, unsigned value, 
 static int phoneApplySync(const unsigned char *p, unsigned long n) {
     dxMarksLoad();
     toolLoad(); tdLoad(); twLoad();
+    phWantDex = 0;
     PhApplyCtx c;
     c.ticks = 0;
     c.mt = (unsigned long *)calloc(494, sizeof *c.mt);
