@@ -1,3 +1,7 @@
+Version 2.1.9
+- Items and gifts: new Items page for every item you cannot buy in a shop, labelled One time, Renewable or Pokewalker like the TMs and HMs page. Every source says whether it is a one time award or can be repeated: item balls, hidden items, gifts, Pokeathlon prizes, Bug-Catching Contest prizes, shard trades, Apricorns and Berries, items held by wild Pokemon, and Pokewalker courses
+- Long source lists on the TMs and HMs and Items pages scroll with L and R
+
 Version 2.1.8
 - Settings: new row "Send save to phone" sends your save to the DS Companion app on an Android phone over Wi-Fi. Type the address and pairing code the phone shows (both are remembered for next time); B cancels. The 3DS and the phone must be on the same 2.4 GHz network (not a guest network), or the 3DS can join the phone's hotspot.
 

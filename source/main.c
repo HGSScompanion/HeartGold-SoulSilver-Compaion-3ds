@@ -15903,7 +15903,7 @@ static void buildNextActions(void) {
     gAdd(2, 0, "Check Daily and weekly events on the main menu for today.");
 }
 
-static void tmBuildIdx(void);
+static void tmBuildIdx(int dyn);
 static void toolBuild(void) {
     nGl = 0; gDynN = 0;
     if (!gBin) return;
@@ -15947,7 +15947,7 @@ static void toolBuild(void) {
             p += 4 + strlen(tx) + 1;
         }
     }
-    if (g->dyn == 6) tmBuildIdx();
+    if (g->dyn == 6 || g->dyn == 7) tmBuildIdx(g->dyn);
     if (toolScr > nGl - 1) toolScr = nGl > 0 ? nGl - 1 : 0;
     if (toolScr < 0) toolScr = 0;
 }
@@ -16003,12 +16003,14 @@ static u32 gStyleCol(int st) {
     }
 }
 /* ---- TMs and HMs (dyn 6): list on the top screen with Renewable / Not renewable, every source on the bottom screen ---- */
-static int tmIdx[128], nTm = 0, tmSel = 0, tmTop = 0;
-static void tmBuildIdx(void) {
+static int tmIdx[512], nTm = 0, tmSel = 0, tmTop = 0, tmScr = 0, tmRows = 0, tmLastDyn = -1;
+static void tmBuildIdx(int dyn) {
     nTm = 0;
-    for (int i = 0; i != nGl && nTm < 128; i++)
-        if (gl[i].st == 1 && (gl[i].t[0] == 'T' || gl[i].t[0] == 'H') && gl[i].t[1] == 'M' && gl[i].t[2] >= '0' && gl[i].t[2] <= '9') tmIdx[nTm++] = i;
+    if (dyn != tmLastDyn) { tmLastDyn = dyn; tmSel = tmTop = 0; }       /* TMs and HMs (6) and Items (7) share the list */
+    for (int i = 0; i != nGl && nTm < 512; i++)
+        if (gl[i].st == 1 && strchr(gl[i].t, '\1')) tmIdx[nTm++] = i;      /* one header per entry: 'Name\1Label' */
     if (tmSel >= nTm) tmSel = nTm ? nTm - 1 : 0;
+    tmScr = 0;
 }
 static void tmMove(int d) {
     if (!nTm) return;
@@ -16018,10 +16020,11 @@ static void tmMove(int d) {
     if (tmSel < tmTop) tmTop = tmSel;
     if (tmSel >= tmTop + TOOL_LINES) tmTop = tmSel - TOOL_LINES + 1;
     if (tmTop < 0) tmTop = 0;
+    tmScr = 0;
 }
 /* 0 = not renewable, 1 = renewable, 2 = only the Pokewalker gives more copies */
 static int tmKind(int k) { const char *sep = strchr(gl[k].t, '\1'); return !sep ? 0 : sep[1] == 'R' ? 1 : sep[1] == 'P' ? 2 : 0; }
-static const char *tmKindName(int kd) { return kd == 1 ? "Renewable" : kd == 2 ? "Pokewalker" : "Not renewable"; }
+static const char *tmKindName(int k) { const char *sep = strchr(gl[k].t, '\1'); return sep ? sep + 1 : ""; }
 static u32 tmKindCol(int kd) { return kd == 1 ? cGC : kd == 2 ? cCyan : cGold; }
 static void tmName(int k, char *o, size_t n) {
     const char *sep = strchr(gl[k].t, '\1');
@@ -16039,7 +16042,7 @@ static void tmDrawList(void) {
         if (i == tmSel) C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 14, cSel);
         TF(8, y, 0.36f, 250, i == tmSel ? cText : cDim, "%s", nm);
         int kd = tmKind(tmIdx[i]);
-        TRF(392, y, 0.34f, 120, tmKindCol(kd), "%s", tmKindName(kd));
+        TRF(392, y, 0.34f, 120, tmKindCol(kd), "%s", tmKindName(tmIdx[i]));
     }
     if (nTm > TOOL_LINES) {
         float h = TOOL_LINES * TOOL_PITCH * (float)TOOL_LINES / (float)nTm, y0 = 28.0f + TOOL_LINES * TOOL_PITCH * (float)tmTop / (float)nTm;
@@ -16048,39 +16051,50 @@ static void tmDrawList(void) {
 }
 static void tmDrawDetail(void) {
     if (!nTm) return;
-    int k = tmIdx[tmSel];
+    int k = tmIdx[tmSel], isItem = gp[toolSel].dyn == 7;
     char nm[48];
     tmName(k, nm, sizeof nm);
     int kd = tmKind(k);
     TF(8, 30, 0.46f, 304, cGold, "%s", nm);
-    TF(8, 48, 0.38f, 304, kd == 1 ? cGC : kd == 2 ? cCyan : cDim, "%s", kd == 1 ? "Renewable: you can get more copies later." : kd == 2 ? "Pokewalker only: more copies need the Pokewalker." : "Not renewable: only the copies listed here exist.");
+    TF(8, 48, 0.38f, 304, kd == 1 ? cGC : kd == 2 ? cCyan : cDim, "%s", kd == 1 ? "Renewable: you can get more copies later." : kd == 2 ? "Pokewalker only: more copies need the Pokewalker." : isItem ? "One time: every copy listed here is a one-off." : "Not renewable: only the copies listed here exist.");
     float y = 66.0f;
-    for (int i = k + 1; i < nGl && gl[i].st != 1 && y < 205.0f; i++) {
+    int row = 0, vis = 10;
+    for (int i = k + 1; i < nGl && gl[i].st != 1; i++) {
         const char *t = gl[i].t;
         float x = 8;
         const char *tg = strchr(t, '\1');                       /* 'text\1O': a one time award, \1R: renewable, \1P: renewable through the Pokewalker */
-        if (gl[i].flag) { int d = gFlagSet(gl[i].flag); TF(8, y, 0.34f, 24, d ? cGC : cDim, "%s", d ? "[x]" : "[ ]"); x = 30; }
+        int first = 1;
         size_t len = tg ? (size_t)(tg - t) : strlen(t), pos = 0;
         int per = gl[i].flag ? 46 : 52;
-        if (tg) {
-            int one = tg[1] == 'O';
-            TRF(312, y + 1, 0.32f, 62, one ? cGold : tg[1] == 'P' ? cCyan : cGC, "%s", one ? "One time" : "Renewable");
-            per -= 10;
-        }
-        while (pos < len && y < 205.0f) {
+        if (gl[i].flag) x = 30;
+        if (tg) per -= 10;
+        while (pos < len) {
             size_t n = len - pos < (size_t)per ? len - pos : (size_t)per;
             if (pos + n < len) { size_t q = n; while (q > (size_t)per / 2 && t[pos + q] != ' ') q--; if (t[pos + q] == ' ') n = q + 1; }
-            char buf[64];
-            if (n > sizeof buf - 1) n = sizeof buf - 1;
-            memcpy(buf, t + pos, n); buf[n] = 0;
-            TF(x, y, 0.36f, 312 - x - (tg ? 58 : 0), gl[i].st == 2 ? cDim : cText, "%s%s", pos ? "  " : "", buf);
-            y += 15.0f; pos += n;
+            if (row >= tmScr && y < 205.0f) {
+                if (first) {
+                    if (gl[i].flag) { int d = gFlagSet(gl[i].flag); TF(8, y, 0.34f, 24, d ? cGC : cDim, "%s", d ? "[x]" : "[ ]"); }
+                    if (tg) { int one = tg[1] == 'O'; TRF(312, y + 1, 0.32f, 62, one ? cGold : tg[1] == 'P' ? cCyan : cGC, "%s", one ? "One time" : "Renewable"); }
+                }
+                char buf[64];
+                size_t m = n > sizeof buf - 1 ? sizeof buf - 1 : n;
+                memcpy(buf, t + pos, m); buf[m] = 0;
+                TF(x, y, 0.36f, 312 - x - (tg ? 58 : 0), gl[i].st == 2 ? cDim : cText, "%s%s", pos ? "  " : "", buf);
+                y += 15.0f;
+            }
+            first = 0;
+            row++; pos += n;
         }
     }
-    TF(8, 214, 0.34f, 304, cDim, "up/down: choose   left/right: jump 10   B: back");
+    tmRows = row;
+    if (row > vis) {
+        float h = 139.0f * (float)vis / (float)row, y0 = 66.0f + 139.0f * (float)tmScr / (float)row;
+        C2D_DrawRectSolid(316, y0, Z_MARK, 3, h < 6 ? 6 : h, cDim);
+    }
+    TF(8, 214, 0.34f, 304, cDim, row > vis ? "up/down: choose   L/R: scroll   B: back" : "up/down: choose   left/right: jump 10   B: back");
 }
 static const char *tmTitle(void) {
-    if (toolRead && gBin && gp[toolSel].dyn == 6 && nTm) { static char b[48]; tmName(tmIdx[tmSel], b, sizeof b); return b; }
+    if (toolRead && gBin && (gp[toolSel].dyn == 6 || gp[toolSel].dyn == 7) && nTm) { static char b[48]; tmName(tmIdx[tmSel], b, sizeof b); return b; }
     return toolMode == 1 ? "DAILY AND WEEKLY EVENTS" : "TOOLS";
 }
 /* ---- Companion tools: a menu of categories, then the pages of the category ---- */
@@ -16119,7 +16133,7 @@ static void drawToolTop(void) {
     }
     if (evDet) { drawEvDetail(); return; }
     TF(8, 1, 0.7f, 380, cText, "%s", gp[toolSel].name);
-    if (gp[toolSel].dyn == 6) { tmDrawList(); return; }
+    if (gp[toolSel].dyn == 6 || gp[toolSel].dyn == 7) { tmDrawList(); return; }
     for (int r = 0; r != TOOL_LINES; r++) {
         int k = toolScr + r;
         if (k >= nGl) break;
@@ -16199,7 +16213,7 @@ static void drawToolBottom(void) {
         TF(4, 214, 0.32f, 312, cDim, "up/down: pick a category   A: open   B: back");
         return;
     }
-    if (toolRead && gp[toolSel].dyn == 6) { tmDrawDetail(); return; }
+    if (toolRead && (gp[toolSel].dyn == 6 || gp[toolSel].dyn == 7)) { tmDrawDetail(); return; }
     int cur = toolItemIdx(), rows = 10;
     if (cur < toolListScr) toolListScr = cur;
     if (cur >= toolListScr + rows) toolListScr = cur - rows + 1;
@@ -16215,7 +16229,7 @@ static void drawToolBottom(void) {
             TF(16, y + 2, 0.4f, 296, k == cur ? cText : cDim, "%s", gp[gItems[k].page].name);
         }
     }
-    TF(4, 214, 0.32f, 312, cDim, toolRead ? (gTickPg ? "up/down: choose  A: details  Y: tick  X: map  L/R: heading  B: back" : gp[toolSel].dyn == 6 ? "up/down: choose a TM or HM   left/right: jump 10   B: back" : gp[toolSel].dyn == 4 ? "left/right: Pokemon  Y: dex/A-Z order  X: next letter" : "up/down: scroll   left/right: page   X/Y: next/prev heading") : "up/down: page   A: read   B: categories");
+    TF(4, 214, 0.32f, 312, cDim, toolRead ? (gTickPg ? "up/down: choose  A: details  Y: tick  X: map  L/R: heading  B: back" : gp[toolSel].dyn == 6 ? "up/down: choose a TM or HM   left/right: jump 10   B: back" : gp[toolSel].dyn == 7 ? "up/down: choose an item   left/right: jump 10   B: back" : gp[toolSel].dyn == 4 ? "left/right: Pokemon  Y: dex/A-Z order  X: next letter" : "up/down: scroll   left/right: page   X/Y: next/prev heading") : "up/down: page   A: read   B: categories");
     TF(4, 226, 0.32f, 312, cDim, "Circle Pad also scrolls the text");
 }
 static void toolHeading(int dir) {
@@ -16383,7 +16397,10 @@ static void toolInput(u32 down, u32 rep) {
         if (down & KEY_X) { brAlpha = 1; brLetter(1); toolScr = 0; toolBuild(); }
         if (rep & KEY_DOWN) toolScr++;
         if (rep & KEY_UP) toolScr--;
-    } else if (toolRead && gp[toolSel].dyn == 6) {
+    } else if (toolRead && (gp[toolSel].dyn == 6 || gp[toolSel].dyn == 7)) {
+        if (down & KEY_R) tmScr += 4;
+        if (down & KEY_L) tmScr -= 4;
+        { int mx = tmRows > 10 ? tmRows - 10 : 0; if (tmScr > mx) tmScr = mx; if (tmScr < 0) tmScr = 0; }
         if (rep & KEY_DOWN) tmMove(1);
         if (rep & KEY_UP) tmMove(-1);
         if (rep & KEY_RIGHT) { tmSel += 10; if (tmSel >= nTm) tmSel = nTm - 1; tmMove(0); }
