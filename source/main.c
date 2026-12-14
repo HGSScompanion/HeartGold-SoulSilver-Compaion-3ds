@@ -2276,7 +2276,7 @@ static void drawBottomNext(void) {
         if (g->kind < 3) TRF(312, y + 1, 0.4f, 70, cGold, "%.1f/1k", g->score);
     }
     if (!nSug) T(10, 50, 0.45f, cDim, "Nothing to rank yet.");
-    footer("up/down: pick   A: open the course   L/R: tab", "WALK: open  UNLK: can unlock  SAVE: needs watts  EVNT/DONE/STCK: n/a");
+    footer("up/down: pick   A: open the course", "WALK: open  UNLK: can unlock  SAVE: needs watts  EVNT/DONE/STCK: n/a");
 }
 
 static void drawBottomMenu(void) {
@@ -2493,7 +2493,7 @@ static void drawBottomCourses(void) {
             }
         }
         footer("A: open   Y: lock / unlock   X: type bonus",
-               "L/R: tab   </>: steps   SELECT: moves/rates");
+               "</>: steps   SELECT: moves/rates");
     } else {
         const Course *c = &courses[selected];
         int S = thresholds[thrIdx];
@@ -2563,7 +2563,7 @@ static void drawBottomSearch(int k) {
         if (k == KIND_POKE) footer("up/down: course   </>: steps   A: caught", "Y: wish   B: back");
         else                footer("up/down: course   </>: steps", "Y: wish   B: back");
     } else {
-        footer("A: details   Y: wish   </>: jump 10   L/R: tab",
+        footer("A: details   Y: wish   </>: jump 10",
                "SELECT: hide/show locked   X: sort order");
     }
 }
@@ -2635,7 +2635,7 @@ static void drawBottomWish(void) {
         T(10, 64, 0.38f, cDim, "On the ITEMS / POKEMON tab, press Y to add one.");
     }
     if (inDetail) footer("up/down: course   </>: steps   Y: remove wish", "B: back");
-    else          footer("A: details   Y: remove   </>: jump 10   L/R: tab", "Best course shown is an unlocked one if possible");
+    else          footer("A: details   Y: remove   </>: jump 10", "Best course shown is an unlocked one if possible");
 }
 
 static void drawBottomFilt(void) {
@@ -5533,8 +5533,8 @@ static void infoInput(u32 down, u32 rep) {
     if (infoWp) { if (down & (KEY_A | KEY_B)) infoWp = 0; return; }
     if (infoDetail) {
         if (down & (KEY_A | KEY_B)) infoDetail = 0;
-        if (rep & (KEY_LEFT | KEY_UP | KEY_L)) infoStepMon(-1);
-        if (rep & (KEY_RIGHT | KEY_DOWN | KEY_R)) infoStepMon(1);
+        if (rep & (KEY_LEFT | KEY_UP)) infoStepMon(-1);
+        if (rep & (KEY_RIGHT | KEY_DOWN)) infoStepMon(1);
         infoBuild();
         return;
     }
@@ -5569,8 +5569,8 @@ static void infoInput(u32 down, u32 rep) {
         if (down & KEY_X) { boxFilter = (boxFilter + 1) % 5; infoScr = infoCur = 0; }
         if (down & KEY_Y) { boxSearch = 0; infoScr = infoCur = 0; }
     } else if (infoSec == 10) {
-        if (rep & (KEY_RIGHT | KEY_R)) { hofSel++; infoScr = infoCur = 0; }
-        if (rep & (KEY_LEFT | KEY_L)) { hofSel--; infoScr = infoCur = 0; }
+        if (rep & KEY_RIGHT) { hofSel++; infoScr = infoCur = 0; }
+        if (rep & KEY_LEFT) { hofSel--; infoScr = infoCur = 0; }
     } else if (infoSec == 3) {
         if (down & KEY_Y) { boxSearch = 1; infoScr = infoCur = 0; }
         if (rep & KEY_RIGHT) { infoBox = (infoBox + 1) % 18; infoScr = infoCur = 0; }
@@ -14473,7 +14473,7 @@ static void drawMapDetailTop(void) {
         TF(6, 216, 0.4f, 340, cDim, "Nothing to show for this filter.");
     }
     TF(6, 229, 0.3f, 250, cDim, "%s%s  [SELECT: %s]", E->lab, n > 1 ? " (</>: floor)" : "", todLabel());
-    TRF(394, 229, 0.3f, 150, cDim, "Y zoom x%d  X markers  B %s", z == 1 ? 2 : 1, wTeamOn ? "map" : (wBackVar >= 0 ? "back out" : "close"));
+    TRF(394, 229, 0.3f, 150, cDim, "L/R zoom x%d  Y filter  X markers  B %s", z == 1 ? 2 : 1, wTeamOn ? "map" : (wBackVar >= 0 ? "back out" : "close"));
     txZ = Z_FG;
 }
 static void drawMapDetailBottom(void) {
@@ -14608,8 +14608,8 @@ static void detailInput(u32 down, u32 rep) {
     }
     if (rep & KEY_DDOWN) wStep(1);
     if (rep & KEY_DUP) wStep(-1);
-    if (down & KEY_R) { wFilter = (wFilter + 1) % 5; wFirstSel(); }
-    if (down & KEY_L) { wFilter = (wFilter + 4) % 5; wFirstSel(); }
+    if (down & KEY_R) { if (worldZoom != 2) { worldZoom = 2; wCenter = wSel >= 0; } }
+    if (down & KEY_L) { if (worldZoom != 1) { worldZoom = 1; wCenter = wSel >= 0; } }
     if (worldN[mapSel] > 1) {
         if (down & KEY_DRIGHT) { worldVar++; wBackVar = -1; worldSx = worldSy = 0; wFirstSel(); }
         if (down & KEY_DLEFT) { worldVar--; wBackVar = -1; worldSx = worldSy = 0; wFirstSel(); }
@@ -14620,7 +14620,7 @@ static void detailInput(u32 down, u32 rep) {
         if (trWanted(&worldPt[E->pt0 + wSel])) wTeamOn = !wTeamOn;
         if (f >= 0) { wBackVar = (worldVar % worldN[mapSel] + worldN[mapSel]) % worldN[mapSel]; wBackSel = wSel; worldVar = f; worldSx = worldSy = 0; wFirstSel(); }
     }
-    if (down & KEY_Y) { worldZoom = worldZoom == 1 ? 2 : 1; wCenter = wSel >= 0; }
+    if (down & KEY_Y) { wFilter = (wFilter + 1) % 5; wTxt = 0; wFirstSel(); }
     if (down & KEY_X) wMarkers = !wMarkers;
     if (down & KEY_SELECT) todCycle();
     circlePosition cp;
@@ -14752,7 +14752,7 @@ static void drawMapBottom(void) {
     C2D_DrawCircleSolid((float)S->x, (float)S->y + 26.0f, Z_MARK, 6, cText);
     C2D_DrawCircleSolid((float)S->x, (float)S->y + 26.0f, Z_FG, 4, cRed);
     TF(6, 212, 0.4f, 308, cText, "%s   (%d/%d)", S->name, mapSel + 1, NUM_MAPLOC);
-    TF(6, 226, 0.3f, 308, cDim, "</>: place  L/R: +-10  X: %s  A: details  SELECT: %s  B: back",
+    TF(6, 226, 0.3f, 308, cDim, "</>: place  X: %s  A: details  SELECT: %s  B: back",
        mapViewName[(mapView + 1) % MAP_VIEWS], mapMissing ? "show all" : "only missing");
 }
 
@@ -14766,8 +14766,6 @@ static void mapInput(u32 down, u32 rep) {
     int prev = mapSel;
     if (rep & KEY_RIGHT) mapPick(mapSel + 1);
     if (rep & KEY_LEFT)  mapPick(mapSel - 1);
-    if (down & KEY_R)    mapPick(mapSel + 10);
-    if (down & KEY_L)    mapPick(mapSel - 10);
     if (mapView >= 1 && mapView <= 3 && nMr) {
         int d = (rep & KEY_DOWN) ? 1 : ((rep & KEY_UP) ? -1 : 0);
         if (d) {
@@ -15309,17 +15307,15 @@ static void drawMusBottom(void) {
         C2D_DrawRectSolid(x, 202, Z_ROW, 77, 18, cPanel);
         TC(x + 38.5f, 204, 0.4f, b == 3 && musAuto ? cGold : cText, "%s", b == 3 ? (musAuto ? "Auto ON" : "Auto off") : bn[b]);
     }
-    TF(4, 224, 0.33f, 312, cDim, "A play/pause  X stop  Y auto-next  L/R group  B back");
+    TF(4, 224, 0.33f, 312, cDim, "A play/pause  X stop  Y auto-next  </> group  B back");
 }
 
 static void musInput(u32 down, u32 rep) {
     if (!musOk) { if (down & KEY_B) { musCloseScreen(); homeOpen = 1; } return; }
     if (rep & KEY_DOWN) musSel = nMusList ? (musSel + 1) % nMusList : 0;
     if (rep & KEY_UP)   musSel = nMusList ? (musSel + nMusList - 1) % nMusList : 0;
-    if (rep & KEY_RIGHT) { musSel += 8; if (musSel >= nMusList) musSel = nMusList - 1; }
-    if (rep & KEY_LEFT)  { musSel -= 8; if (musSel < 0) musSel = 0; }
-    if (down & KEY_R) { musCat = (musCat + 1) % MUS_NCAT; musSel = musScr = 0; musBuildList(); }
-    if (down & KEY_L) { musCat = (musCat + MUS_NCAT - 1) % MUS_NCAT; musSel = musScr = 0; musBuildList(); }
+    if (down & KEY_RIGHT) { musCat = (musCat + 1) % MUS_NCAT; musSel = musScr = 0; musBuildList(); }
+    if (down & KEY_LEFT) { musCat = (musCat + MUS_NCAT - 1) % MUS_NCAT; musSel = musScr = 0; musBuildList(); }
     if (down & KEY_A) {
         if (nMusList) {
             int id = musList[musSel];
@@ -15692,7 +15688,7 @@ static void buildBreed(void) {
     int t = brSp;
     const char *tn = dexNameOf(t);
     gAdd(1, -1, "BREEDING HELPER");
-    gAdd(2, -1, "Press A, then Left/Right changes the Pokemon (L/R by 10). Y: dex or A-Z order, X: next letter.");
+    gAdd(2, -1, "Press A, then Left/Right changes the Pokemon. Y: dex or A-Z order, X: next letter.");
     gAdd(1, -1, "#%03d %s", t, tn ? tn : "?");
     if (brG2[t] && brG2[t] != brG1[t]) gAdd(0, -1, "Egg groups: %s and %s", brGroup[brG1[t]], brGroup[brG2[t]]);
     else gAdd(0, -1, "Egg group: %s", brGroup[brG1[t]]);
@@ -16037,7 +16033,7 @@ static void drawToolBottom(void) {
             TF(16, y + 2, 0.4f, 296, k == cur ? cText : cDim, "%s", gp[gItems[k].page].name);
         }
     }
-    TF(4, 214, 0.32f, 312, cDim, toolRead ? (gTickPg ? "up/down: choose  A: details  Y: tick  X: map  L/R: day  B: back" : gp[toolSel].dyn == 4 ? "left/right: Pokemon  L/R: +-10  Y: dex/A-Z order  X: next letter" : "up/down: scroll   left/right: page   X/Y: next/prev heading") : "up/down: page   A: read   L/R: group   B: back");
+    TF(4, 214, 0.32f, 312, cDim, toolRead ? (gTickPg ? "up/down: choose  A: details  Y: tick  X: map  L/R: heading  B: back" : gp[toolSel].dyn == 4 ? "left/right: Pokemon  Y: dex/A-Z order  X: next letter" : "up/down: scroll   left/right: page   X/Y: next/prev heading") : "up/down: page   A: read   </>: group   B: back");
     TF(4, 226, 0.32f, 312, cDim, "Circle Pad also scrolls the text");
 }
 static void toolHeading(int dir) {
@@ -16191,8 +16187,6 @@ static void toolInput(u32 down, u32 rep) {
         int d = 0;
         if (rep & KEY_RIGHT) d = 1;
         if (rep & KEY_LEFT) d = -1;
-        if (rep & KEY_R) d = 10;
-        if (rep & KEY_L) d = -10;
         if (d) { brStep(d); toolScr = 0; toolBuild(); }
         if (down & KEY_Y) { brAlpha = !brAlpha; brStep(0); toolScr = 0; toolBuild(); }
         if (down & KEY_X) { brAlpha = 1; brLetter(1); toolScr = 0; toolBuild(); }
@@ -16725,7 +16719,7 @@ static void dxBuildPg(void) {
         }
         if (!found && !pre && !(dxEff[dxSel] >= 12 && dxEff[dxSel] <= 19)) {
             dxAdd(cRed, 0, "Not available in HGSS by itself.", NULL);
-            dxAdd(cDim, 0, "See OTHER GAMES (L/R) for where else to get it.", NULL);
+            dxAdd(cDim, 0, "See OTHER GAMES for where else to get it.", NULL);
         }
     }
 }
@@ -17583,7 +17577,7 @@ static void drawDexBottom(void) {
         TF(6, 216, 0.34f, 308, cDim, "A: open / expand  SELECT: menu%s%s  B: back", dxSlotN[dxSel] > 0 ? "  Y: pic" : "", cs == 7 ? "  X: sort" : "");
         TF(6, 228, 0.34f, 308, cDim, "up/down: scroll  left/right: +-10  %s", dxPageName[cs]);
     } else {
-        TF(6, 216, 0.34f, 308, cDim, "L/R: page  A: open  SELECT: menu%s%s  B: back", dxSlotN[dxSel] > 0 ? "  Y: pic" : "", dxPage == 7 ? "  X: sort" : "");
+        TF(6, 216, 0.34f, 308, cDim, "</>: page  A: open  SELECT: menu%s%s  B: back", dxSlotN[dxSel] > 0 ? "  Y: pic" : "", dxPage == 7 ? "  X: sort" : "");
         TF(6, 228, 0.34f, 308, cDim, "%d / %d  %s", dxPage + 1, DX_NP, dxPageName[dxPage]);
     }
 }
@@ -17621,6 +17615,17 @@ static void dxRowAct(void) {
     else if (a == 30) dxGo(11, id);
     else if (a >= 40 && a < 70) dxApplyFilter(a - 40);
     else if (a >= 10 && a <= 21) { dxPop(); dxMenuCmd(a); }
+}
+static void dxSecJump(int d) {
+    int c = dxCur < 0 ? 0 : dxCur, t = -1;
+    if (d > 0) {
+        for (int k = c + 1; k < dxN; k++) if (dxr[k].act == 9 && dxr[k].hdr == 2) { t = k; break; }
+        if (t < 0) for (int k = 0; k < dxN; k++) if (dxr[k].act == 9 && dxr[k].hdr == 2) { t = k; break; }
+    } else {
+        for (int k = c - 1; k >= 0; k--) if (dxr[k].act == 9 && dxr[k].hdr == 2) { t = k; break; }
+        if (t < 0) for (int k = dxN - 1; k >= 0; k--) if (dxr[k].act == 9 && dxr[k].hdr == 2) { t = k; break; }
+    }
+    if (t >= 0) { dxCur = t; dxCurFix(); }
 }
 static void dxRowsMove(u32 rep) {
     if ((rep & KEY_DOWN) && dxN > 1 && dxCur >= dxN - 1) dxCur = -1;       /* past the last row: wrap to the top */
@@ -17667,8 +17672,6 @@ static void dexInput(u32 down, u32 rep) {
         if (rep & KEY_UP) pos--;
         if (rep & KEY_RIGHT) pos += 10;
         if (rep & KEY_LEFT) pos -= 10;
-        if (rep & KEY_R) pos += 50;
-        if (rep & KEY_L) pos -= 50;
         if (pos < 1) pos = 1;
         if (pos > dxLN) pos = dxLN;
         dxSel = dxList[pos - 1];
@@ -17681,9 +17684,8 @@ static void dexInput(u32 down, u32 rep) {
     if (down & KEY_SELECT) { dxGo(5, 0); return; }
     if ((down & KEY_Y) && dxSlotN[dxSel] > 0) dxSlot++;
     int pp = dxPage, rb = 0;
+    if (dxFlat) { if (down & KEY_R) dxSecJump(1); if (down & KEY_L) dxSecJump(-1); }
     if (!dxFlat) {
-        if (down & KEY_R) dxPage = (dxPage + 1) % DX_NP;
-        if (down & KEY_L) dxPage = (dxPage + DX_NP - 1) % DX_NP;
     }
     if ((down & KEY_X) && (dxFlat ? dxCurSec() == 7 : dxPage == 7)) { dxSortMode = !dxSortMode; if (!dxFlat) { dxPgScr = 0; dxCur = 0; } rb = 1; }
     if (dxPage != pp) { dxPgScr = 0; dxCur = 0; rb = 1; }
@@ -17987,8 +17989,6 @@ int main(void) {
                     unlocked[selected] = !unlocked[selected];
                     saveGame();
                 }
-                if (down & KEY_R) setTab(TAB_ITEMS);
-                if (down & KEY_L) setTab(TAB_NEXT);
             } else {
                 /* Inside a course */
                 int row = (cursor >= 0 && cursor < nRows) ? rowIdx[cursor] : -1;
@@ -18004,9 +18004,7 @@ int main(void) {
                     toggleSeen(selected, row);
                     saveGame();
                 }
-                if (down & KEY_L) { startVisit(selected); saveGame(); }
-                if (down & KEY_R) { endVisit();           saveGame(); }
-                if (down & KEY_B) inDetail = 0;
+                if (down & KEY_B) { endVisit(); saveGame(); inDetail = 0; }
             }
         } else if (tab == TAB_PLAN) {
             if (rep & KEY_DOWN) planRow = (planRow + 1) % 4;
@@ -18023,8 +18021,6 @@ int main(void) {
                 planDirty = 1;
             }
             if (down & KEY_SELECT) wattStepIdx = (wattStepIdx + 1) % 5;
-            if (down & KEY_R) setTab(TAB_NEXT);
-            if (down & KEY_L) setTab(TAB_WISH);
             if (planDirty && !(hidKeysHeld() & (KEY_LEFT | KEY_RIGHT))) { histLog(); saveGame(); planDirty = 0; }
         } else if (tab == TAB_NEXT) {
             if (nSug) {
@@ -18032,8 +18028,6 @@ int main(void) {
                 if (rep & KEY_UP)   selN = (selN + nSug - 1) % nSug;
                 if (down & KEY_A)   { selected = sug[selN].ci; setTab(TAB_COURSES); inDetail = 1; }
             }
-            if (down & KEY_R) setTab(TAB_COURSES);
-            if (down & KEY_L) setTab(TAB_PLAN);
         } else if (tab == TAB_WISH) {
             if (down & KEY_SELECT) {
                 onlyUnlocked = !onlyUnlocked;
@@ -18052,8 +18046,6 @@ int main(void) {
                     rebuildWish();
                     saveGame();
                 }
-                if (down & KEY_R) setTab(TAB_PLAN);
-                if (down & KEY_L) setTab(TAB_POKEMON);
             } else {
                 if ((rep & KEY_DOWN) && nHits) hitCur = (hitCur + 1) % nHits;
                 if ((rep & KEY_UP) && nHits)   hitCur = (hitCur + nHits - 1) % nHits;
@@ -18086,8 +18078,6 @@ int main(void) {
                     rebuildWish();
                     saveGame();
                 }
-                if (down & KEY_R) setTab(tab + 1);
-                if (down & KEY_L) setTab(tab - 1);
             } else {
                 if ((rep & KEY_DOWN) && nHits) hitCur = (hitCur + 1) % nHits;
                 if ((rep & KEY_UP) && nHits)   hitCur = (hitCur + nHits - 1) % nHits;
