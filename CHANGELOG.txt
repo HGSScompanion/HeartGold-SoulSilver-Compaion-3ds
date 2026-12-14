@@ -1,3 +1,6 @@
+Version 2.1.8
+- Settings: new row "Send save to phone" sends your save to the DS Companion app on an Android phone over Wi-Fi. Type the address and pairing code the phone shows (both are remembered for next time); B cancels. The 3DS and the phone must be on the same 2.4 GHz network (not a guest network), or the 3DS can join the phone's hotspot.
+
 Version 2.1.7
 - TMs and HMs: a TM whose only repeatable source is the Pokewalker now shows the label "Pokewalker" (not everyone owns the accessory), next to Renewable and Not renewable.
 - TMs and HMs: every source line now says "One time" or "Renewable", and the Game Corner prize that also showed up as a "Gift" of Goldenrod or Celadon is listed only once.

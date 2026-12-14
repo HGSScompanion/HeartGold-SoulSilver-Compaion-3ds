@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <3ds/services/pxidev.h>
 #include <3ds/services/mcuhwc.h>
+#include "phonesend.h"
 #include "fieldnote.h"
 #include "pokemon_t3x.h"
 #include "stroll_t3x.h"
@@ -542,7 +543,10 @@ static int dexOf(const char *nm);
 static int cryOn = 1;                                /* Menu > Pokemon cries */
 static int volMus = 5, volCry = 5, volSfx = 5;       /* volumes 0-10 (music, cries, button sounds) */
 static int menuScr = 0;
-#define MENU_ROWS 13
+#define MENU_ROWS 14
+#define MENU_PHONE 7         /* "Send save to phone"; the rows after it are numbered one lower in menuAct / menuVol */
+static void phoneBar(float y);
+static void phoneHelpTop(void);
 static void volApply(int which), volLoad(void), volSave(void), menuVol(int row, int dir);
 static void crySaveCfg(void), cryLoadCfg(void);
 static void cryHi(int sp);                           /* a Pokemon is highlighted on screen: play its cry */
@@ -2282,7 +2286,7 @@ static void drawBottomNext(void) {
 }
 
 static void drawBottomMenu(void) {
-    static const char *lbl[MENU_ROWS] = { "Theme", "Text size", "Music", "Watts log", "Sync from game cart", "Auto-import on launch", "Backup save", "Export to CSV", "Import from CSV", "Pokemon cries", "Music volume", "Cry volume", "Button sound volume" };
+    static const char *lbl[MENU_ROWS] = { "Theme", "Text size", "Music", "Watts log", "Sync from game cart", "Auto-import on launch", "Backup save", "Send save to phone", "Export to CSV", "Import from CSV", "Pokemon cries", "Music volume", "Cry volume", "Button sound volume" };
     C2D_DrawRectSolid(0, 0, Z_PANEL, 320, 24, cRed);
     TC(160, 3, 0.5f, cText, "MENU   v%s", APP_VERSION);
     char v[48];
@@ -2290,7 +2294,9 @@ static void drawBottomMenu(void) {
         float y = (float)(27 + (r - menuScr) * 17);
         C2D_DrawRectSolid(2, y, Z_ROW, 316, 16, r == menuRow ? cCursor : cPanel);
         T(10, y, 0.42f, cText, "%s", lbl[r]);
-        switch (r) {
+        int rr = r == MENU_PHONE ? -1 : r > MENU_PHONE ? r - 1 : r;
+        switch (rr) {
+        case -1: snprintf(v, sizeof(v), "press A"); break;
         case 0: snprintf(v, sizeof(v), "< %s >", themeLabel()); break;
         case 1: snprintf(v, sizeof(v), "< %s >", bigText == 1 ? "Large" : bigText == 2 ? "Medium" : "Normal"); break;
         case 2: snprintf(v, sizeof(v), "< %s >", musicOn ? "ON" : "OFF"); break;
@@ -2310,6 +2316,7 @@ static void drawBottomMenu(void) {
     if (MENU_ROWS > 8) C2D_DrawRectSolid(317, 27.0f + 136.0f * (float)menuScr / (float)MENU_ROWS, Z_MARK, 3, 136.0f * 8.0f / (float)MENU_ROWS, cDim);
     TF(6, 166, 0.36f, 308, cGC, "%s", statusMsg);
     if (syncMsg2[0]) TF(6, 182, 0.34f, 308, cGold, "%s", syncMsg2);
+    phoneBar(195);
     TF(6, 200, 0.34f, 308, cText, "up/down: pick   A or left/right: change / run   B: close");
     TF(6, 214, 0.34f, 308, cDim, "CSV file: SD card /3ds/pokewalker/export.csv");
 }
@@ -14962,6 +14969,54 @@ static void autoSave(void) {
     fclose(f);
 }
 
+/* ----- Send save to phone (Settings): phonesend.h does the transfer, these are the app's parts ----- */
+#define PH_CFG SAVE_DIR "/phone.cfg"
+static PhSend phS = { .sock = -1 };
+static unsigned char *phImg = NULL;      /* save image being sent when it had to be rebuilt */
+static char phMsg[96];
+static void phoneEnd(void) { phClose(&phS); phNetDown(); free(phImg); phImg = NULL; }
+static void phoneShow(void) { snprintf(phMsg, sizeof phMsg, "%s", phS.msg); statusMsg = phMsg; }
+static void phoneSend(void) {
+    if (!svGen) { statusMsg = "Read a save first: Sync from game cart"; return; }
+    const char *e = phNetUp();
+    if (e) { statusMsg = e; return; }
+    if (!phOwnIp()) { phNetDown(); statusMsg = "Wi-Fi is off or not connected"; return; }
+    char ip[24], code[16];
+    phCfgLoad(PH_CFG, ip, sizeof ip, code, sizeof code);
+    if (!phAsk(ip, sizeof ip, code, sizeof code)) { phNetDown(); statusMsg = "Not sent"; return; }
+    long c = phParseCode(code);
+    if (c < 0) { phNetDown(); statusMsg = "The pairing code is the 6 digits shown on the phone"; return; }
+    mkdir(SAVE_ROOT "/3ds", 0777); mkdir(SAVE_DIR, 0777);
+    phCfgSave(PH_CFG, ip, code);
+    PhBlock b[3] = { { 0, svGen, HG_GEN }, { SV_STO_OFF, svSto, SV_STO_SIZE }, { SV_HOF_OFF, svHof, SV_HOF_SIZE } };
+    phImg = phRebuild(b, 3, PH_SAVE_SIZE);          /* the blocks this app keeps, at their places in a 512 KB save */
+    if (!phImg) { phNetDown(); statusMsg = "Out of memory"; return; }
+    phStart(&phS, ip, PH_PORT, (unsigned long)c, 1, 1, "HGSS Companion " APP_VERSION, phImg, PH_SAVE_SIZE);
+    phoneShow();
+    if (!phBusy(&phS)) phoneEnd();
+}
+/* every frame: 1 while a save is being sent (the other input is ignored then; B cancels) */
+static int phoneTick(u32 down) {
+    if (!phBusy(&phS)) return 0;
+    if (down & KEY_B) { phoneEnd(); phS.state = PH_OFF; statusMsg = "Not sent (cancelled)"; return 1; }
+    phStep(&phS);
+    phoneShow();
+    if (!phBusy(&phS)) { if (phS.state == PH_OK) ledFlash(); phoneEnd(); }
+    return 1;
+}
+static void phoneBar(float y) {
+    if (phS.state != PH_DATA) return;
+    C2D_DrawRectSolid(6, y, Z_ROW, 308, 4, cPanel);
+    C2D_DrawRectSolid(6, y, Z_MARK, 3.08f * (float)phPercent(&phS), 4, cGold);
+}
+static void phoneHelpTop(void) {
+    TC(200, 52, 0.42f, cGold, "SEND SAVE TO PHONE");
+    TC(200, 70, 0.36f, cText, "Open the companion app on your Android phone: it shows");
+    TC(200, 84, 0.36f, cText, "an address and a pairing code. Press A here and type both.");
+    TC(200, 102, 0.34f, cDim, "Same Wi-Fi for both (2.4 GHz, not a guest network),");
+    TC(200, 116, 0.34f, cDim, "or turn on the phone's hotspot and join it with the 3DS.");
+}
+
 static void menuAct(int r) {
     switch (r) {
     case 0: theme = (theme + 1) % 4; initColors(); saveGame(); break;
@@ -14999,9 +15054,10 @@ static void menuInput(u32 down, u32 rep) {
     if (rep & KEY_DOWN) menuRow = (menuRow + 1) % MENU_ROWS;
     if (rep & KEY_UP)   menuRow = (menuRow + MENU_ROWS - 1) % MENU_ROWS;
     int act = 0, vdir = 0;
+    int mr = menuRow == MENU_PHONE ? -1 : menuRow > MENU_PHONE ? menuRow - 1 : menuRow;
     if (down & KEY_A) { act = 1; vdir = 2; }
-    if (rep & KEY_RIGHT) { vdir = 1; if (menuRow < 3 || menuRow == 5 || menuRow == 9) act = 1; }
-    if (rep & KEY_LEFT)  { vdir = -1; if (menuRow < 3 || menuRow == 5 || menuRow == 9) act = 1; }
+    if (rep & KEY_RIGHT) { vdir = 1; if (mr < 3 || mr == 5 || mr == 9) act = 1; }
+    if (rep & KEY_LEFT)  { vdir = -1; if (mr < 3 || mr == 5 || mr == 9) act = 1; }
     if (down & KEY_TOUCH) {
         touchPosition t;
         hidTouchRead(&t);
@@ -15009,8 +15065,10 @@ static void menuInput(u32 down, u32 rep) {
     }
     if (menuRow < menuScr) menuScr = menuRow;
     if (menuRow >= menuScr + 8) menuScr = menuRow - 7;
-    if (menuRow >= 10) { if (vdir) menuVol(menuRow, vdir); }
-    else if (act) menuAct(menuRow);
+    mr = menuRow == MENU_PHONE ? -1 : menuRow > MENU_PHONE ? menuRow - 1 : menuRow;
+    if (mr < 0) { if (act) phoneSend(); }
+    else if (mr >= 10) { if (vdir) menuVol(mr, vdir); }
+    else if (act) menuAct(mr);
     if (down & KEY_B) {
         menuOpen = 0;
         if (extRet) { extRet = 0; menuHome = 0; infoOpen = 1; infoMenu = 1; }
@@ -17889,10 +17947,13 @@ static void drawMenuTop(void) {
     headerBar(25);
     T(8, 1, 0.7f, cText, "SETTINGS AND BACKUP");
     TC(200, 32, 0.6f, cGold, "HeartGold and SoulSilver Companion");
-    TC(200, 56, 0.38f, cText, "A companion for Pokemon HeartGold and SoulSilver:");
-    TC(200, 72, 0.38f, cText, "Pokedex, encounter map, daily events, music,");
-    TC(200, 88, 0.38f, cText, "walkthrough, save info and Pokewalker planning.");
-    TC(200, 108, 0.36f, cDim, "Read your cartridge or import a save to see your own game.");
+    if (menuRow == MENU_PHONE) phoneHelpTop();
+    else {
+        TC(200, 56, 0.38f, cText, "A companion for Pokemon HeartGold and SoulSilver:");
+        TC(200, 72, 0.38f, cText, "Pokedex, encounter map, daily events, music,");
+        TC(200, 88, 0.38f, cText, "walkthrough, save info and Pokewalker planning.");
+        TC(200, 108, 0.36f, cDim, "Read your cartridge or import a save to see your own game.");
+    }
     if (svGen) {
         char name[24];
         g4text(svGen + 0x64, 8, name, sizeof(name));
@@ -18080,6 +18141,7 @@ int main(void) {
         hidScanInput();
         u32 down = hidKeysDown();
         u32 rep  = repeatKeys(down, hidKeysHeld());
+        if (phoneTick(down)) down = rep = 0;     /* sending the save to the phone: only B (cancel) */
         { static int lastTh = -9; int k = themeEff(); if (k != lastTh) { lastTh = k; initColors(); } }
 
         if (down & KEY_START) {                 /* START opens / closes the HOME hub */
@@ -18385,6 +18447,7 @@ synced:
     if (wpSheet) C2D_SpriteSheetFree(wpSheet);
     if (tmSheet) C2D_SpriteSheetFree(tmSheet);
     if (dgSheet) C2D_SpriteSheetFree(dgSheet);
+    phoneEnd();
     C2D_Fini();
     C3D_Fini();
     romfsExit();
