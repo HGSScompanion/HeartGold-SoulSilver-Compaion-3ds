@@ -1,3 +1,6 @@
+Version 2.1.1
+- Polish: text near the bottom edge is kept on screen, hints reworded to match across pages (up/down, left/right, B: back), Pokedex list hint mentions L/R sections
+
 Version 2.1.0
 - Text size setting now has Normal, Medium and Large (Medium is a slight increase).
 - More room on the tight pages: tool and guide pages, EV and IV checker, event details and the Settings list use taller rows (fewer lines per screen, nothing overlapping), and the Settings footer lines are spaced out.

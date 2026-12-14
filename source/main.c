@@ -1266,9 +1266,10 @@ static void tx(int align, float x, float y, float s, float maxw, u32 col, const 
         if (room < 8) room = 8;
         if (lim <= 0 || room < lim) lim = room;
     }
-    if (lim > 0 && w > lim) { s = s * lim / w; w = lim; }
+    if (lim > 0 && w > lim) { s = s * lim / w; h = h * lim / w; w = lim; }
     if (align == 1) x -= w;
     else if (align == 2) x -= w / 2;
+    if (y > 150.0f && y + h > 239.0f) { y = 239.0f - h; }
     C2D_DrawText(&t, C2D_WithColor, x, y, txZ, s, s, col);
 }
 #define T(x, y, s, col, ...)        tx(0, (x), (y), (s), 0, (col), __VA_ARGS__)
@@ -2309,7 +2310,7 @@ static void drawBottomMenu(void) {
     if (MENU_ROWS > 8) C2D_DrawRectSolid(317, 27.0f + 136.0f * (float)menuScr / (float)MENU_ROWS, Z_MARK, 3, 136.0f * 8.0f / (float)MENU_ROWS, cDim);
     TF(6, 166, 0.36f, 308, cGC, "%s", statusMsg);
     if (syncMsg2[0]) TF(6, 182, 0.34f, 308, cGold, "%s", syncMsg2);
-    TF(6, 200, 0.34f, 308, cText, "up/down: pick   A or </>: change / run   B: close");
+    TF(6, 200, 0.34f, 308, cText, "up/down: pick   A or left/right: change / run   B: close");
     TF(6, 214, 0.34f, 308, cDim, "CSV file: SD card /3ds/pokewalker/export.csv");
 }
 
@@ -2517,7 +2518,7 @@ static void drawBottomCourses(void) {
             if (t < 0) TR(314, y, 0.42f, cDim, "-");
             else       TR(314, y, 0.42f, cGold, "%d.%d%%", t / 10, t % 10);
         }
-        footer("A: caught   Y: seen   </>: steps   B: back   X: bonus",
+        footer("A: caught   Y: seen   left/right: steps   X: bonus   B: back",
                "L: new visit   R: end visit   SELECT: moves   Green dot: caught / in Dex");
     }
 }
@@ -2668,7 +2669,7 @@ static void drawBottomFilt(void) {
         TRF(310, y + 2, 0.42f, 190, cGold, "%s", v);
     }
     TF(6, 190, 0.38f, 308, cGC, "%s", statusMsg);
-    TF(6, 206, 0.36f, 308, cText, "up/down: pick   A or </>: change / run   B or START: close");
+    TF(6, 206, 0.36f, 308, cText, "up/down: pick   A or left/right: change / run   B or START: close");
     TF(6, 218, 0.36f, 308, cDim, "Locked / Dex / Caught filters apply to the tab you came from.");
 }
 
@@ -14753,7 +14754,7 @@ static void drawMapBottom(void) {
     C2D_DrawCircleSolid((float)S->x, (float)S->y + 26.0f, Z_MARK, 6, cText);
     C2D_DrawCircleSolid((float)S->x, (float)S->y + 26.0f, Z_FG, 4, cRed);
     TF(6, 212, 0.4f, 308, cText, "%s   (%d/%d)", S->name, mapSel + 1, NUM_MAPLOC);
-    TF(6, 226, 0.3f, 308, cDim, "</>: place  X: %s  A: details  SELECT: %s  B: back",
+    TF(6, 226, 0.3f, 308, cDim, "left/right: place  X: %s  A: details  SELECT: %s  B: back",
        mapViewName[(mapView + 1) % MAP_VIEWS], mapMissing ? "show all" : "only missing");
 }
 
@@ -17658,8 +17659,8 @@ static void drawDexBottom(void) {
     if (dxAux) {
         TF(6, 3, 0.5f, 308, cText, "%s", dxAuxTitle);
         dxDrawRows();
-        const char *h = dxAux == 1 ? "up/down  A: open  Y: type  SELECT: search  B: back"
-                      : dxAux == 3 ? "up/down  A: open  SELECT: search  B: back"
+        const char *h = dxAux == 1 ? "up/down: scroll   A: open   Y: type   SELECT: search   B: back"
+                      : dxAux == 3 ? "up/down: scroll   A: open   SELECT: search   B: back"
                       : dxAux == 5 || dxAux == 6 ? "up/down: pick   A: choose   B: back"
                       : "up/down: scroll   A: open   B: back";
         TF(6, 216, 0.34f, 308, cDim, "%s", h);
@@ -17702,7 +17703,7 @@ static void drawDexBottom(void) {
     dxDrawRows();
     if (dxFlat) {
         TF(6, 216, 0.34f, 308, cDim, "A: open / expand  SELECT: menu%s%s  B: back", dxSlotN[dxSel] > 0 ? "  Y: pic" : "", cs == 7 ? "  X: sort" : "");
-        TF(6, 228, 0.34f, 308, cDim, "up/down: scroll  left/right: +-10  %s", dxPageName[cs]);
+        TF(6, 228, 0.34f, 308, cDim, "up/down: scroll   left/right: +-10   L/R: section");
     } else {
         TF(6, 216, 0.34f, 308, cDim, "</>: page  A: open  SELECT: menu%s%s  B: back", dxSlotN[dxSel] > 0 ? "  Y: pic" : "", dxPage == 7 ? "  X: sort" : "");
         TF(6, 228, 0.34f, 308, cDim, "%d / %d  %s", dxPage + 1, DX_NP, dxPageName[dxPage]);
