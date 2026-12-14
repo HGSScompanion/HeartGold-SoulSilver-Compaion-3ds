@@ -17379,8 +17379,8 @@ static void dxCurFix(void) {
     if (dxCur >= dxN) dxCur = dxN - 1;
     if (dxCur < 0) dxCur = 0;
     if (dxCur < dxPgScr) dxPgScr = dxCur;
-    if (dxCur >= dxPgScr + DX_ROWS) dxPgScr = dxCur - DX_ROWS + 1;
-    int mx = dxN > DX_ROWS ? dxN - DX_ROWS : 0;
+    if (dxCur >= dxPgScr + (dxAux == 1 ? 7 : DX_ROWS)) dxPgScr = dxCur - (dxAux == 1 ? 6 : DX_ROWS - 1);   /* the move table shows 7 rows */
+    int mx = dxN > (dxAux == 1 ? 7 : DX_ROWS) ? dxN - (dxAux == 1 ? 7 : DX_ROWS) : 0;
     if (dxPgScr > mx) dxPgScr = mx;
     if (dxPgScr < 0) dxPgScr = 0;
 }
@@ -17926,7 +17926,25 @@ static void drawDexTop(void) {
     }
     TR(390, 184, 0.4f, cText, "Total %d", tot);
 }
+static void dxDrawMoveTable(void) {
+    C2D_DrawRectSolid(0, 27, Z_ROW, 320, 16, cDark);
+    TF(6, 28, 0.38f, 104, cGold, "MOVE"); TF(112, 28, 0.38f, 50, cGold, "TYPE"); TF(164, 28, 0.38f, 46, cGold, "KIND");
+    TRF(252, 28, 0.38f, 38, cGold, "POWER"); TRF(284, 28, 0.38f, 30, cGold, "ACC"); TRF(314, 28, 0.38f, 26, cGold, "PP");
+    for (int i = 0; i != 7; i++) {
+        int k = dxPgScr + i;
+        if (k >= dxN) break;
+        const DxRow *r = &dxr[k];
+        float y = 44.0f + (float)i * 24;
+        char t[16] = "", c[16] = "", pw[8] = "", ac[8] = "", pp[8] = "";
+        sscanf(r->r, "%15s %15s %7s %7s %7s", t, c, pw, ac, pp);
+        char *q = strstr(pp, "pp"); if (q) *q = 0;
+        C2D_DrawRectSolid(0, y, Z_ROW, 320, 23, k == dxCur ? cCursor : ((i & 1) ? cRow : cPanel));
+        TF(6, y + 3, 0.5f, 104, r->col, "%s", r->l); TF(112, y + 4, 0.4f, 50, cDim, "%s", t); TF(164, y + 4, 0.4f, 46, cDim, "%s", c);
+        TRF(252, y + 4, 0.46f, 38, cText, "%s", pw); TRF(284, y + 4, 0.46f, 30, cText, "%s", ac); TRF(314, y + 4, 0.46f, 26, cText, "%s", pp);
+    }
+}
 static void dxDrawRows(void) {
+    if (dxAux == 1) { dxDrawMoveTable(); return; }
     for (int i = 0; i != DX_ROWS; i++) {
         int k = dxPgScr + i;
         if (k >= dxN) break;
@@ -17975,8 +17993,8 @@ static void drawDexBottom(void) {
     if (dxAux) {
         TF(6, 3, 0.5f, 308, cText, "%s", dxAuxTitle);
         dxDrawRows();
-        const char *h = dxAux == 1 ? "up/down: scroll   A: open   Y: type   SELECT: search   B: back"
-                      : dxAux == 3 ? "up/down: scroll   A: open   SELECT: search   B: back"
+        const char *h = dxAux == 1 ? (dxHomeRet ? "up/down: scroll   A: open   Y: type   X: abilities   SELECT: search   B: back" : "up/down: scroll   A: open   Y: type   SELECT: search   B: back")
+                      : dxAux == 3 ? (dxHomeRet ? "up/down: scroll   A: open   X: moves   SELECT: search   B: back" : "up/down: scroll   A: open   SELECT: search   B: back")
                       : dxAux == 5 || dxAux == 6 ? "up/down: pick   A: choose   B: back"
                       : "up/down: scroll   A: open   B: back";
         TF(6, 216, 0.34f, 308, cDim, "%s", h);
@@ -18088,6 +18106,7 @@ static void dexInput(u32 down, u32 rep) {
         dxRowsMove(rep);
         if (down & KEY_A) { dxRowAct(); return; }
         if (down & KEY_B) { if (dxSP) dxPop(); else if (dxHomeRet) { dxHomeRet = 0; dxAux = 0; dxLeave(); } else dxAux = 0; return; }
+        if (dxHomeRet && !dxSP && (dxAux == 1 || dxAux == 3) && (down & KEY_X)) { dxAux = dxAux == 1 ? 3 : 1; dxCur = 0; dxPgScr = 0; dxBuildAux(); return; }   /* X: moves <-> abilities */
         if (dxAux == 1 && (down & KEY_Y)) { dxMvType = dxMvType >= 17 ? -1 : dxMvType + 1; dxCur = 0; dxPgScr = 0; dxBuildAux(); return; }
         if ((dxAux == 1 || dxAux == 3) && (down & KEY_SELECT)) {
             char q[32];

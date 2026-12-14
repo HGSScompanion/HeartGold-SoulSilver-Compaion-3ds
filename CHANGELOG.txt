@@ -1,3 +1,6 @@
+Version 2.9.1
+- Move Dex now lists moves as a table (Move, Type, Kind, Power, Acc, PP), the same as the other two companion apps. From the main menu, X switches between the Move Dex and the Ability Dex.
+
 Version 2.9.0
 - New Natures page in Tools (Move and ability data): what each nature raises and lowers, and the flavors it likes and dislikes, in a scrolling list.
 
