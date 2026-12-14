@@ -18086,8 +18086,8 @@ int main(void) {
         if (down & KEY_B)                         playSound(SND_BACK);
         else if (down & (KEY_A | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_SELECT | KEY_TOUCH))
                                                   playSound(SND_OK);
-        else if (rep & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT))
-                                                  playSound(SND_MOVE);
+        else if (rep & ((mapOpen && mapDetail) ? (KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT) : (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)))
+                                                  playSound(SND_MOVE);   /* on the map picture the circle pad only pans */
 
         if (firstOpen) { firstInput(down); goto synced; }
         if (homeOpen) { homeInput(down, rep); goto synced; }

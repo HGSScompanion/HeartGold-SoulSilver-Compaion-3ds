@@ -1,3 +1,6 @@
+Version 2.1.6
+- Map picture: panning with the circle pad no longer plays the menu move sound.
+
 Version 2.1.5
 - Pokedex pages: the detail pages and the Move Dex and Ability Dex lists show 8 rows with bigger text, as the Pokedex list does
 
