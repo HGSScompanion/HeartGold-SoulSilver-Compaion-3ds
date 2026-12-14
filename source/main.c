@@ -17986,7 +17986,7 @@ static void drawHomeTop(void) {
 
 /* top screen of Settings and backup: what the app is, and a one-glance look at the loaded save */
 /* ----- Sync with phone: what this app shares (Pokedex marks, Pokewalker caught marks, the Today and This week
-   ticks, and to read only: the Story list and its suggested next step). The change times of the marks are kept in dexmarks.time and
+   ticks, and to read only: the Story list and its suggested next step; plus the data files the phone asks for). The change times of the marks are kept in dexmarks.time and
    walker.time next to dexmarks.cfg and save.bin (phStamp in phonesend.h). ----- */
 #define MARK_TIME SAVE_DIR "/dexmarks.time"
 static void phStampMarks(void) { phStamp(DX_MARKS, 0, 1, 3, MARK_TIME, dxMark + 1, 493); }
@@ -18223,44 +18223,180 @@ static void phWeekAns(unsigned long key, unsigned k, int flag, const char *tx, v
     if (a->time) phKTSet(key, a->time);
     a->hit = 1;
 }
-/* The Pokedex data for the phone (pokedex.bin and dexflv.bin from this app's romfs, made from the user's own
-   cartridge), sent once, right after a sync in which the phone asked for it (list "need", key 1). Package:
-   "DSD1", app, file count, then per file a 16-byte name, a big-endian u32 size and the bytes. */
-static int phWantDex = 0;
-static int phDexAdd(PhBuf *o, const char *name, const char *path) {
-    FILE *f = fopen(path, "rb");
+/* Data files for the phone: game data made from the user's own cartridge (romfs) and tables of this app.
+   Every sync lists them with their CRC-32 (list "data", one note row per file: key = file number, label = name,
+   detail = CRC in hex). The phone answers with list "need": key = file number, value 2, for the files it lacks
+   or that changed; phone apps before 0.8.0 ask key 1 value 1 for the Pokedex pair. Right after the sync each
+   wanted file goes in its own transfer (flag 2): "DSD1", app, file count, then per file a 16-byte name, a
+   big-endian u32 size and the bytes. */
+#define PH_NDATA 11
+static const char *const phDataName[PH_NDATA + 1] = { "", "pokedex.bin", "dexflv.bin", "guide.bin", "dexobt.bin",
+    "walker.bin", "mapenc.bin", "dexspr.bin", "cries.bin", "townmap.t3x", "npc.bin", "trteams.bin" };
+static const char *phDataPath(int id) {
+    switch (id) {
+    case 1: return DEX_FILE;
+    case 2: return DEXFLV_FILE;
+    case 3: return GUIDE_FILE;
+    case 4: return DEXOBT_FILE;
+    case 7: return DEXSPR_FILE;
+    case 8: return CRY_FILE;
+    case 10: return NPC_FILE;
+    case 11: return TRT_FILE;
+    default: return NULL;
+    }
+}
+static unsigned long phDataCrc[PH_NDATA + 1], phWantData = 0;
+static int phDataOk[PH_NDATA + 1], phDataScanned = 0, phWantPair = 0, phDataSent = 0;
+static unsigned long phCrcUp(unsigned long c, const unsigned char *d, unsigned long n) {
+    static unsigned long tab[256];
+    if (!tab[1]) for (unsigned long i = 0; i != 256; i++) { unsigned long x = i; for (int k = 0; k != 8; k++) x = (x & 1) ? 0xEDB88320ul ^ (x >> 1) : x >> 1; tab[i] = x; }
+    while (n--) c = tab[(c ^ *d++) & 255] ^ (c >> 8);
+    return c & 0xFFFFFFFFul;
+}
+static void phPutLStr(PhBuf *o, const char *s) {
+    unsigned long l = s ? (unsigned long)strlen(s) : 0;
+    if (l > 65535) l = 65535;
+    phPut16(o, l); phPutBytes(o, s, l);
+}
+/* walker.bin: "PWK1", u8 courses, then per course its name, unlock text and advantage types, u8 Pokemon (name,
+   u16 steps, u8 level, u8 group, u8 weight, moves, held item), u8 items (name, u16 steps, u8 weight).
+   Strings: u16 length + bytes; numbers big-endian. */
+static void phGenWalker(PhBuf *o) {
+    phPutBytes(o, "PWK1", 4); phPut8(o, (unsigned long)NUM_COURSES);
+    for (int c = 0; c != NUM_COURSES; c++) {
+        const Course *k = &courses[c];
+        phPutLStr(o, k->name); phPutLStr(o, k->unlock); phPutLStr(o, k->advTypes);
+        phPut8(o, (unsigned long)k->nPokemon);
+        for (int i = 0; i != k->nPokemon; i++) {
+            const Entry *e = &k->pokemon[i];
+            phPutLStr(o, e->name); phPut16(o, (unsigned long)e->steps); phPut8(o, (unsigned long)e->level);
+            phPut8(o, (unsigned long)(unsigned char)e->group); phPut8(o, (unsigned long)e->weight);
+            phPutLStr(o, e->moves); phPutLStr(o, e->held);
+        }
+        phPut8(o, (unsigned long)k->nItems);
+        for (int i = 0; i != k->nItems; i++) {
+            const Entry *e = &k->items[i];
+            phPutLStr(o, e->name); phPut16(o, (unsigned long)e->steps); phPut8(o, (unsigned long)e->weight);
+        }
+    }
+}
+/* mapenc.bin: "MEN1", u16 places (name, i16 x, i16 y, u8 kind, u8 region, u16 first, u16 count), u16 encounters
+   (u16 species, u8 min level, u8 max level, u8 rate, u8 method, u8 version, u8 condition, u8 area), then the name
+   tables of methods, areas and conditions (u8 count + strings). */
+static void phGenMapEnc(PhBuf *o) {
+    phPutBytes(o, "MEN1", 4);
+    phPut16(o, NUM_MAPLOC);
+    for (int i = 0; i != NUM_MAPLOC; i++) {
+        const MapLoc *l = &mapLoc[i];
+        phPutLStr(o, l->name); phPut16(o, (unsigned long)(unsigned short)l->x); phPut16(o, (unsigned long)(unsigned short)l->y);
+        phPut8(o, l->kind); phPut8(o, l->region); phPut16(o, l->first); phPut16(o, l->n);
+    }
+    phPut16(o, NUM_MAPENC);
+    for (int i = 0; i != NUM_MAPENC; i++) {
+        const MapEnc *e = &mapEnc[i];
+        phPut16(o, e->sp); phPut8(o, e->lo); phPut8(o, e->hi); phPut8(o, e->rate); phPut8(o, e->method);
+        phPut8(o, e->vt); phPut8(o, e->cond); phPut8(o, e->area);
+    }
+    int nm = (int)(sizeof mapMethodName / sizeof mapMethodName[0]), na = (int)(sizeof mapAreaName / sizeof mapAreaName[0]),
+        nc = (int)(sizeof mapCondName / sizeof mapCondName[0]);
+    phPut8(o, (unsigned long)nm); for (int i = 0; i != nm; i++) phPutLStr(o, mapMethodName[i]);
+    phPut8(o, (unsigned long)na); for (int i = 0; i != na; i++) phPutLStr(o, mapAreaName[i]);
+    phPut8(o, (unsigned long)nc); for (int i = 0; i != nc; i++) phPutLStr(o, mapCondName[i]);
+}
+/* the bytes of data file id (made now for 5, 6 and 9); *own: the caller frees *p */
+static int phDataGet(int id, unsigned char **p, unsigned long *n, int *own) {
+    *p = NULL; *n = 0; *own = 0;
+    if (id == 9) { *p = (unsigned char *)townmap_t3x; *n = (unsigned long)townmap_t3x_size; return 1; }
+    if (id == 5 || id == 6) {
+        PhBuf b = { 0 };
+        if (id == 5) phGenWalker(&b); else phGenMapEnc(&b);
+        if (b.bad || !b.n) { phBufFree(&b); return 0; }
+        *p = b.b; *n = b.n; *own = 1;
+        return 1;
+    }
+    const char *path = phDataPath(id);
+    FILE *f = path ? fopen(path, "rb") : NULL;
     if (!f) return 0;
-    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+    unsigned char *m = sz > 0 ? (unsigned char *)malloc((size_t)sz) : NULL;
+    if (!m || fread(m, 1, (size_t)sz, f) != (size_t)sz) { fclose(f); free(m); return 0; }
+    fclose(f);
+    *p = m; *n = (unsigned long)sz; *own = 1;
+    return 1;
+}
+/* CRC-32 of every data file, once per run of the app (the romfs files are read in small pieces) */
+static void phDataScan(void) {
+    if (phDataScanned) return;
+    phDataScanned = 1;
+    for (int id = 1; id <= PH_NDATA; id++) {
+        const char *path = phDataPath(id);
+        if (path) {
+            FILE *f = fopen(path, "rb");
+            if (!f) continue;
+            unsigned char buf[4096];
+            unsigned long c = 0xFFFFFFFFul, tot = 0;
+            size_t k;
+            while ((k = fread(buf, 1, sizeof buf, f)) > 0) { c = phCrcUp(c, buf, (unsigned long)k); tot += (unsigned long)k; }
+            fclose(f);
+            if (tot) { phDataCrc[id] = c ^ 0xFFFFFFFFul; phDataOk[id] = 1; }
+        } else {
+            unsigned char *p; unsigned long n; int own;
+            if (phDataGet(id, &p, &n, &own)) { phDataCrc[id] = phCrcUp(0xFFFFFFFFul, p, n) ^ 0xFFFFFFFFul; phDataOk[id] = 1; if (own) free(p); }
+        }
+    }
+}
+static void phDataList(PhBuf *b, PhItem *it) {
+    static char hex[PH_NDATA + 1][12];
+    int k = 0;
+    phDataScan();
+    for (int id = 1; id <= PH_NDATA; id++) {
+        if (!phDataOk[id]) continue;
+        snprintf(hex[id], sizeof hex[id], "%08lx", phDataCrc[id] & 0xFFFFFFFFul);
+        it[k++] = (PhItem){ (unsigned long)id, 0, PH_NOTE | PH_LOCKED, 0, phDataName[id], hex[id] };
+    }
+    phSyncList(b, "data", "Data files", it, k);
+}
+static int phPkgFile(PhBuf *o, int id) {
+    unsigned char *p; unsigned long n; int own;
+    if (!phDataGet(id, &p, &n, &own)) return 0;
     char nm[16];
     memset(nm, 0, sizeof nm);
-    memcpy(nm, name, strlen(name) < 15 ? strlen(name) : 15);
-    phPutBytes(o, nm, 16); phPut32(o, (unsigned long)n);
-    unsigned char buf[4096];
-    long left = n;
-    while (left > 0) {
-        size_t k = fread(buf, 1, left > (long)sizeof buf ? sizeof buf : (size_t)left, f);
-        if (!k) break;
-        phPutBytes(o, buf, (unsigned long)k);
-        left -= (long)k;
-    }
-    fclose(f);
-    return left == 0 && n > 0;
+    memcpy(nm, phDataName[id], strlen(phDataName[id]) < 15 ? strlen(phDataName[id]) : 15);
+    phPutBytes(o, nm, 16); phPut32(o, n); phPutBytes(o, p, n);
+    if (own) free(p);
+    return !o->bad;
 }
+/* after a good sync and after each data transfer: start the next transfer the phone asked for */
 static int phoneMore(void) {
-    if (!phWantDex) return 0;
-    phWantDex = 0;
     PhBuf b = { 0 };
-    phPutBytes(&b, "DSD1", 4); phPut8(&b, 1); phPut8(&b, 2);
-    if (!phDexAdd(&b, "pokedex.bin", DEX_FILE) || !phDexAdd(&b, "dexflv.bin", DEXFLV_FILE) || b.bad) {
-        phBufFree(&b);
-        statusMsg = "Synced; the Pokedex data could not be read from the app";
-        return 0;
+    char nm[64];
+    if (phWantPair) {                                   /* phone apps before 0.8.0 */
+        phWantPair = 0;
+        phPutBytes(&b, "DSD1", 4); phPut8(&b, 1); phPut8(&b, 2);
+        if (!phPkgFile(&b, 1) || !phPkgFile(&b, 2)) { phBufFree(&b); statusMsg = "Synced; the Pokedex data could not be read from the app"; return 0; }
+        snprintf(nm, sizeof nm, "HGSS Companion %s Pokedex data", APP_VERSION);
+    } else {
+        int id = 1;
+        while (id <= PH_NDATA && !(phWantData & (1ul << id))) id++;
+        if (id > PH_NDATA) {
+            if (phDataSent) {
+                snprintf(phMsg, sizeof phMsg, "Synced; %d data file%s sent to the phone", phDataSent, phDataSent == 1 ? "" : "s");
+                statusMsg = phMsg;
+                phDataSent = 0;
+            }
+            return 0;
+        }
+        phWantData &= ~(1ul << id);
+        phPutBytes(&b, "DSD1", 4); phPut8(&b, 1); phPut8(&b, 1);
+        if (!phPkgFile(&b, id)) { phBufFree(&b); return phoneMore(); }   /* not in this app: skip it */
+        snprintf(nm, sizeof nm, "HGSS Companion %s %s", APP_VERSION, phDataName[id]);
+        phDataSent++;
     }
     char ip[24], code[16];
     phCfgLoad(PH_CFG, ip, sizeof ip, code, sizeof code);
     phClose(&phS); phRelease(&phS);
-    free(phImg); phImg = b.b;                    /* freed by phoneEnd */
-    phStartSync(&phS, ip, PH_PORT, (unsigned long)phParseCode(code), 1, 2, "HGSS Companion " APP_VERSION " Pokedex data", b.b, b.n, NULL, 0);
+    free(phImg); phImg = b.b;                           /* freed by phoneEnd */
+    phStartSync(&phS, ip, PH_PORT, (unsigned long)phParseCode(code), 1, 2, nm, b.b, b.n, NULL, 0);
     return phBusy(&phS);
 }
 #define WALKER_TIME SAVE_DIR "/walker.time"
@@ -18282,7 +18418,7 @@ static int phoneBuildSync(PhBuf *b) {
     unsigned long *t = (unsigned long *)calloc(PH_NWALK > 494 ? PH_NWALK : 494, sizeof *t);
     char (*det)[40] = (char (*)[40])calloc(PH_NWALK, 40);
     if (!it || !t || !det) { free(it); free(t); free(det); return 0; }
-    phSyncBegin(b, 6);
+    phSyncBegin(b, 7);
     phTimesLoad(WALKER_TIME, t, PH_NWALK);
     int k = 0;
     for (int ci = 0; ci != NUM_COURSES; ci++) {
@@ -18299,6 +18435,7 @@ static int phoneBuildSync(PhBuf *b) {
     phSyncList(b, "dexmark", "Pokedex marks", it, 493);
     phStoryLists(b, it);
     phTickLists(b, it);
+    phDataList(b, it);
     free(it); free(t); free(det);
     return !b->bad;
 }
@@ -18306,7 +18443,10 @@ typedef struct { unsigned long *mt, *wt; int ticks; } PhApplyCtx;
 static void phoneApplyItem(const char *list, unsigned long key, unsigned value, unsigned long time, void *ctx) {
     PhApplyCtx *c = (PhApplyCtx *)ctx;
     if (!strcmp(list, "dexmark") && key >= 1 && key <= 493) { dxMark[key] = (u8)(value & 3); c->mt[key] = time; }
-    else if (!strcmp(list, "need") && key == 1) phWantDex = 1;
+    else if (!strcmp(list, "need")) {
+        if (key == 1 && value == 1) phWantPair = 1;
+        else if (key >= 1 && key <= PH_NDATA) phWantData |= 1ul << key;
+    }
     else if (!strcmp(list, "today") || !strcmp(list, "week")) {
         PhTickAns a = { key, time, (int)(value & 1), 0 };
         if (list[0] == 't') phTodayRows(phTodayAns, &a); else phWeekRows(phWeekAns, &a);
@@ -18321,7 +18461,7 @@ static void phoneApplyItem(const char *list, unsigned long key, unsigned value, 
 static int phoneApplySync(const unsigned char *p, unsigned long n) {
     dxMarksLoad();
     toolLoad(); tdLoad(); twLoad();
-    phWantDex = 0;
+    phWantPair = 0; phWantData = 0; phDataSent = 0;
     PhApplyCtx c;
     c.ticks = 0;
     c.mt = (unsigned long *)calloc(494, sizeof *c.mt);
