@@ -1,3 +1,6 @@
+Version 2.0.15
+- Move Dex and Ability Dex: an "Outside battle" note on moves and abilities that do something in the field (HM and field moves, encounter-rate, egg hatching and similar abilities).
+
 Version 2.0.14
 - Move Dex and Ability Dex are on the HOME menu; the static move-type and ability pages are removed from Companion tools.
 - Companion tools opens a menu of categories first, then the pages of the category. B goes back a level.
