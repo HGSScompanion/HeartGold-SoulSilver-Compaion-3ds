@@ -544,7 +544,7 @@ static int cryOn = 1;                                /* Menu > Pokemon cries */
 static int volMus = 5, volCry = 5, volSfx = 5;       /* volumes 0-10 (music, cries, button sounds) */
 static int menuScr = 0;
 #define MENU_ROWS 14
-#define MENU_PHONE 7         /* "Send save to phone"; the rows after it are numbered one lower in menuAct / menuVol */
+#define MENU_PHONE 7         /* "Sync with phone"; the rows after it are numbered one lower in menuAct / menuVol */
 static void phoneBar(float y);
 static void phoneHelpTop(void);
 static void volApply(int which), volLoad(void), volSave(void), menuVol(int row, int dir);
@@ -2286,7 +2286,7 @@ static void drawBottomNext(void) {
 }
 
 static void drawBottomMenu(void) {
-    static const char *lbl[MENU_ROWS] = { "Theme", "Text size", "Music", "Watts log", "Sync from game cart", "Auto-import on launch", "Backup save", "Send save to phone", "Export to CSV", "Import from CSV", "Pokemon cries", "Music volume", "Cry volume", "Button sound volume" };
+    static const char *lbl[MENU_ROWS] = { "Theme", "Text size", "Music", "Watts log", "Sync from game cart", "Auto-import on launch", "Backup save", "Sync with phone", "Export to CSV", "Import from CSV", "Pokemon cries", "Music volume", "Cry volume", "Button sound volume" };
     C2D_DrawRectSolid(0, 0, Z_PANEL, 320, 24, cRed);
     TC(160, 3, 0.5f, cText, "MENU   v%s", APP_VERSION);
     char v[48];
@@ -14972,12 +14972,15 @@ static void autoSave(void) {
     fclose(f);
 }
 
-/* ----- Send save to phone (Settings): phonesend.h does the transfer, these are the app's parts ----- */
+/* ----- Sync with phone (Settings): phonesend.h does the transfer, these are the app's parts ----- */
 #define PH_CFG SAVE_DIR "/phone.cfg"
 static PhSend phS = { .sock = -1 };
+static PhBuf phSync;                     /* the ticks sent with the save */
 static unsigned char *phImg = NULL;      /* save image being sent when it had to be rebuilt */
 static char phMsg[96];
-static void phoneEnd(void) { phClose(&phS); phNetDown(); free(phImg); phImg = NULL; }
+static int phoneBuildSync(PhBuf *b);
+static int phoneApplySync(const unsigned char *p, unsigned long n);
+static void phoneEnd(void) { phClose(&phS); phRelease(&phS); phBufFree(&phSync); phNetDown(); free(phImg); phImg = NULL; }
 static void phoneShow(void) { snprintf(phMsg, sizeof phMsg, "%s", phS.msg); statusMsg = phMsg; }
 static void phoneSend(void) {
     if (!svGen) { statusMsg = "Read a save first: Sync from game cart"; return; }
@@ -14986,25 +14989,33 @@ static void phoneSend(void) {
     if (!phOwnIp()) { phNetDown(); statusMsg = "Wi-Fi is off or not connected"; return; }
     char ip[24], code[16];
     phCfgLoad(PH_CFG, ip, sizeof ip, code, sizeof code);
-    if (!phAsk(ip, sizeof ip, code, sizeof code)) { phNetDown(); statusMsg = "Not sent"; return; }
+    if (!phAsk(ip, sizeof ip, code, sizeof code)) { phNetDown(); statusMsg = "Not synced"; return; }
     long c = phParseCode(code);
     if (c < 0) { phNetDown(); statusMsg = "The pairing code is the 6 digits shown on the phone"; return; }
     mkdir(SAVE_ROOT "/3ds", 0777); mkdir(SAVE_DIR, 0777);
     phCfgSave(PH_CFG, ip, code);
+    phBufFree(&phSync);
+    if (!phoneBuildSync(&phSync)) { phBufFree(&phSync); phNetDown(); statusMsg = "Out of memory"; return; }
     PhBlock b[3] = { { 0, svGen, HG_GEN }, { SV_STO_OFF, svSto, SV_STO_SIZE }, { SV_HOF_OFF, svHof, SV_HOF_SIZE } };
     phImg = phRebuild(b, 3, PH_SAVE_SIZE);          /* the blocks this app keeps, at their places in a 512 KB save */
-    if (!phImg) { phNetDown(); statusMsg = "Out of memory"; return; }
-    phStart(&phS, ip, PH_PORT, (unsigned long)c, 1, 1, "HGSS Companion " APP_VERSION, phImg, PH_SAVE_SIZE);
+    if (!phImg) { phBufFree(&phSync); phNetDown(); statusMsg = "Out of memory"; return; }
+    phStartSync(&phS, ip, PH_PORT, (unsigned long)c, 1, 1, "HGSS Companion " APP_VERSION, phImg, PH_SAVE_SIZE, phSync.b, phSync.n);
     phoneShow();
     if (!phBusy(&phS)) phoneEnd();
 }
-/* every frame: 1 while a save is being sent (the other input is ignored then; B cancels) */
+/* every frame: 1 while syncing (the other input is ignored then; B cancels) */
 static int phoneTick(u32 down) {
     if (!phBusy(&phS)) return 0;
-    if (down & KEY_B) { phoneEnd(); phS.state = PH_OFF; statusMsg = "Not sent (cancelled)"; return 1; }
+    if (down & KEY_B) { phoneEnd(); phS.state = PH_OFF; statusMsg = "Not synced (cancelled)"; return 1; }
     phStep(&phS);
     phoneShow();
-    if (!phBusy(&phS)) { if (phS.state == PH_OK) ledFlash(); phoneEnd(); }
+    if (!phBusy(&phS)) {
+        if (phS.state == PH_OK) {
+            if (phS.reply && phoneApplySync(phS.reply, phS.replyLen) < 0) statusMsg = "The phone's ticks could not be read: nothing changed";
+            else ledFlash();
+        }
+        phoneEnd();
+    }
     return 1;
 }
 static void phoneBar(float y) {
@@ -15013,11 +15024,11 @@ static void phoneBar(float y) {
     C2D_DrawRectSolid(6, y, Z_MARK, 3.08f * (float)phPercent(&phS), 4, cGold);
 }
 static void phoneHelpTop(void) {
-    TC(200, 52, 0.42f, cGold, "SEND SAVE TO PHONE");
-    TC(200, 70, 0.36f, cText, "Open the companion app on your Android phone: it shows");
-    TC(200, 84, 0.36f, cText, "an address and a pairing code. Press A here and type both.");
-    TC(200, 102, 0.34f, cDim, "Same Wi-Fi for both (2.4 GHz, not a guest network),");
-    TC(200, 116, 0.34f, cDim, "or turn on the phone's hotspot and join it with the 3DS.");
+    TC(200, 52, 0.42f, cGold, "SYNC WITH PHONE");
+    TC(200, 70, 0.36f, cText, "Sends your save and Pokedex marks to the phone app");
+    TC(200, 84, 0.36f, cText, "and takes back the marks you changed on the phone.");
+    TC(200, 102, 0.34f, cDim, "Open the phone app, press A here, type its address and code.");
+    TC(200, 116, 0.34f, cDim, "Same 2.4 GHz Wi-Fi (not a guest network), or the phone's hotspot.");
 }
 
 static void menuAct(int r) {
@@ -17145,7 +17156,9 @@ static void dxMarksLoad(void) {
     for (int i = 0; i != 494; i++) dxMark[i] &= 3;
     fclose(f);
 }
+static void phStampMarks(void);
 static void dxMarksSave(void) {
+    phStampMarks();
     FILE *f = fopen(DX_MARKS, "wb");
     if (!f) return;
     fputc(dxMyVer, f); fwrite(dxMark + 1, 1, 493, f); fclose(f);
@@ -17963,6 +17976,40 @@ static void drawHomeTop(void) {
 }
 
 /* top screen of Settings and backup: what the app is, and a one-glance look at the loaded save */
+/* ----- Sync with phone: what this app shares (Pokedex marks). Their change times are kept in
+   dexmarks.time next to dexmarks.cfg (phStamp in phonesend.h). ----- */
+#define MARK_TIME SAVE_DIR "/dexmarks.time"
+static void phStampMarks(void) { phStamp(DX_MARKS, 0, 1, 3, MARK_TIME, dxMark + 1, 493); }
+static int phoneBuildSync(PhBuf *b) {
+    dxMarksLoad();
+    PhItem *it = (PhItem *)calloc(493, sizeof *it);
+    unsigned long *t = (unsigned long *)calloc(494, sizeof *t);
+    if (!it || !t) { free(it); free(t); return 0; }
+    phSyncBegin(b, 1);
+    phTimesLoad(MARK_TIME, t + 1, 493);
+    for (int sp = 1; sp <= 493; sp++) it[sp - 1] = (PhItem){ (unsigned long)sp, (unsigned char)(dxMark[sp] & 3), 0, t[sp], "", "" };
+    phSyncList(b, "dexmark", "Pokedex marks", it, 493);
+    free(it); free(t);
+    return !b->bad;
+}
+static void phoneApplyItem(const char *list, unsigned long key, unsigned value, unsigned long time, void *ctx) {
+    unsigned long *mt = (unsigned long *)ctx;
+    if (!strcmp(list, "dexmark") && key >= 1 && key <= 493) { dxMark[key] = (u8)(value & 3); mt[key] = time; }
+}
+static int phoneApplySync(const unsigned char *p, unsigned long n) {
+    dxMarksLoad();
+    unsigned long *mt = (unsigned long *)calloc(494, sizeof *mt);
+    if (!mt) return -1;
+    phTimesLoad(MARK_TIME, mt + 1, 493);
+    int r = phSyncRead(p, n, phoneApplyItem, mt);
+    if (r == 0) {
+        dxMarksSave();                              /* stamps what changed with the time of now ... */
+        phTimesSave(MARK_TIME, mt + 1, 493);        /* ... so the merged times are written after it */
+    }
+    free(mt);
+    return r;
+}
+
 static void drawMenuTop(void) {
     C2D_TargetClear(topT, cBg);
     C2D_SceneBegin(topT); curScrW = 400;
