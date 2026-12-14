@@ -1,3 +1,6 @@
+Version 2.2.0
+- Sync with phone: the Story screen now goes to the phone too: every event with its "Where", "Needs first" and "How" notes, ticked from your save, plus the suggested next step (needs DS Companion 0.4.0). These are read-only on the phone; they tick themselves when you play.
+
 Version 2.1.14
 - Sync with phone: the Pokewalker caught marks of every course now sync too (both ways, newest change wins; change times in walker.time). The phone app (DS Companion 0.3.0) lists them per course.
 

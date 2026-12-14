@@ -17978,10 +17978,48 @@ static void drawHomeTop(void) {
 }
 
 /* top screen of Settings and backup: what the app is, and a one-glance look at the loaded save */
-/* ----- Sync with phone: what this app shares (Pokedex marks, Pokewalker caught marks). Their change
-   times are kept in dexmarks.time and walker.time next to dexmarks.cfg and save.bin (phStamp in phonesend.h). ----- */
+/* ----- Sync with phone: what this app shares (Pokedex marks, Pokewalker caught marks, and to read only:
+   the Story list and its suggested next step). The change times of the marks are kept in dexmarks.time and
+   walker.time next to dexmarks.cfg and save.bin (phStamp in phonesend.h). ----- */
 #define MARK_TIME SAVE_DIR "/dexmarks.time"
 static void phStampMarks(void) { phStamp(DX_MARKS, 0, 1, 3, MARK_TIME, dxMark + 1, 493); }
+#ifndef PH_NOTE
+#define PH_NOTE 8       /* a line of text in a list, not a tick */
+#endif
+#define PH_STORY_DET 200
+/* appends a, then b with the Story screen's line breaks ('|') as spaces */
+static void phCat(char *d, const char *a, const char *b) {
+    size_t n = strlen(d);
+    while (*a && n + 1 < PH_STORY_DET) d[n++] = *a++;
+    for (; *b && n + 1 < PH_STORY_DET; b++) d[n++] = *b == '|' ? ' ' : *b;
+    d[n] = 0;
+}
+/* the Story screen's event list (ticked from the save; the phone cannot change these) and the next step */
+static void phStoryLists(PhBuf *b, PhItem *it) {
+    int n = (int)(sizeof(storyList) / sizeof(storyList[0])), k = 0;
+    char (*det)[PH_STORY_DET] = (char (*)[PH_STORY_DET])calloc((size_t)n, PH_STORY_DET);
+    if (!det) { b->bad = 1; return; }
+    for (int i = 0; i != n; i++) {
+        const StoryEnt *e = &storyList[i];
+        if (e->k == 'S') { it[k++] = (PhItem){ 0, 0, PH_HEADER, 0, e->n, "" }; continue; }
+        if (e->k == 'M') { it[k++] = (PhItem){ 0, 0, PH_NOTE | PH_LOCKED, 0, e->n, "" }; continue; }
+        int kn, d = storyDone(e, &kn);
+        char *t = det[i];
+        if (!kn) phCat(t, "The save does not record this one.\n", "");
+        if (e->w[0]) { phCat(t, "Where: ", e->w); phCat(t, "\n", ""); }
+        if (e->rq[0]) { phCat(t, "Needs first: ", e->rq); phCat(t, "\n", ""); }
+        if (e->ht[0]) phCat(t, "How: ", e->ht);
+        size_t l = strlen(t);
+        if (l && t[l - 1] == '\n') t[l - 1] = 0;
+        it[k++] = (PhItem){ phKey(e->n, 0), (unsigned char)(kn && d), (unsigned char)(PH_LOCKED | (kn && d ? PH_AUTO : 0)), 0, e->n, t };
+    }
+    phSyncList(b, "story", "Story", it, k);
+    char na[64], nb[96];
+    storyNext(na, sizeof na, nb, sizeof nb);
+    PhItem nx = { 1, 0, PH_NOTE | PH_LOCKED, 0, na, nb };
+    phSyncList(b, "next", "Suggested next step", &nx, 1);
+    free(det);
+}
 #define WALKER_TIME SAVE_DIR "/walker.time"
 #define PH_NWALK (NUM_COURSES * MAX_POKE)
 /* save.bin: 6 header bytes, then caught[course][slot] */
@@ -17996,11 +18034,12 @@ static unsigned long phWalkerKey(int ci, int i) {
 static int phoneBuildSync(PhBuf *b) {
     dxMarksLoad();
     int cap = NUM_COURSES * (MAX_POKE + 1) > 493 ? NUM_COURSES * (MAX_POKE + 1) : 493;
+    if (cap < (int)(sizeof(storyList) / sizeof(storyList[0]))) cap = (int)(sizeof(storyList) / sizeof(storyList[0]));
     PhItem *it = (PhItem *)calloc((size_t)cap, sizeof *it);
     unsigned long *t = (unsigned long *)calloc(PH_NWALK > 494 ? PH_NWALK : 494, sizeof *t);
     char (*det)[40] = (char (*)[40])calloc(PH_NWALK, 40);
     if (!it || !t || !det) { free(it); free(t); free(det); return 0; }
-    phSyncBegin(b, 2);
+    phSyncBegin(b, 4);
     phTimesLoad(WALKER_TIME, t, PH_NWALK);
     int k = 0;
     for (int ci = 0; ci != NUM_COURSES; ci++) {
@@ -18015,6 +18054,7 @@ static int phoneBuildSync(PhBuf *b) {
     phTimesLoad(MARK_TIME, t + 1, 493);
     for (int sp = 1; sp <= 493; sp++) it[sp - 1] = (PhItem){ (unsigned long)sp, (unsigned char)(dxMark[sp] & 3), 0, t[sp], "", "" };
     phSyncList(b, "dexmark", "Pokedex marks", it, 493);
+    phStoryLists(b, it);
     free(it); free(t); free(det);
     return !b->bad;
 }
