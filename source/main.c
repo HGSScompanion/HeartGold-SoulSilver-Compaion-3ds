@@ -709,7 +709,7 @@ static void loadGame(void) {
         ok = fread(ext, 1, 3, f) == 3 && ext[2] <= MAX_HIST;
         if (ok) {
             theme = ext[0] < 4 ? ext[0] : 0;
-            bigText = ext[1] ? 1 : 0;
+            bigText = ext[1] == 1 ? 1 : ext[1] == 2 ? 2 : 0;
             nHist = 0;
             for (int h = 0; h != ext[2]; h++) {
                 unsigned char rec[8];
@@ -1257,7 +1257,7 @@ static void tx(int align, float x, float y, float s, float maxw, u32 col, const 
     C2D_TextOptimize(&t);
     float w, h;
     if (col == cText && y < 21) col = cOn;          /* header bars are red in both themes */
-    s *= bigText ? 1.28f : 1.12f;                   /* everything is a little larger than the base sizes */
+    s *= bigText == 1 ? 1.28f : bigText == 2 ? 1.20f : 1.12f;                   /* everything is a little larger than the base sizes */
     C2D_TextGetDimensions(&t, s, s, &w, &h);
     float lim = maxw;
     {                                                 /* larger text must still fit its screen */
@@ -2285,13 +2285,13 @@ static void drawBottomMenu(void) {
     C2D_DrawRectSolid(0, 0, Z_PANEL, 320, 24, cRed);
     TC(160, 3, 0.5f, cText, "MENU   v%s", APP_VERSION);
     char v[48];
-    for (int r = menuScr; r < menuScr + 9 && r < MENU_ROWS; r++) {
-        float y = (float)(27 + (r - menuScr) * 16);
-        C2D_DrawRectSolid(2, y, Z_ROW, 316, 15, r == menuRow ? cCursor : cPanel);
+    for (int r = menuScr; r < menuScr + 8 && r < MENU_ROWS; r++) {
+        float y = (float)(27 + (r - menuScr) * 17);
+        C2D_DrawRectSolid(2, y, Z_ROW, 316, 16, r == menuRow ? cCursor : cPanel);
         T(10, y, 0.42f, cText, "%s", lbl[r]);
         switch (r) {
         case 0: snprintf(v, sizeof(v), "< %s >", themeLabel()); break;
-        case 1: snprintf(v, sizeof(v), "< %s >", bigText ? "Large" : "Normal"); break;
+        case 1: snprintf(v, sizeof(v), "< %s >", bigText == 1 ? "Large" : bigText == 2 ? "Medium" : "Normal"); break;
         case 2: snprintf(v, sizeof(v), "< %s >", musicOn ? "ON" : "OFF"); break;
         case 3: snprintf(v, sizeof(v), "%d entries  >", nHist); break;
         case 4: snprintf(v, sizeof(v), "HG/SS cart in slot"); break;
@@ -2306,12 +2306,11 @@ static void drawBottomMenu(void) {
         }
         TRF(310, y, 0.4f, 190, cGold, "%s", v);
     }
-    if (menuScr > 0) TR(312, 172, 0.3f, cDim, "more above");
-    if (menuScr + 9 < MENU_ROWS) TR(312, 176, 0.3f, cDim, "more below");
-    TF(6, 189, 0.36f, 308, cGC, "%s", statusMsg);
-    if (syncMsg2[0]) TF(6, 201, 0.34f, 308, cGold, "%s", syncMsg2);
-    TF(6, 213, 0.34f, 308, cText, "up/down: pick   A or </>: change / run   B: close");
-    TF(6, 225, 0.34f, 308, cDim, "CSV file: SD card /3ds/pokewalker/export.csv");
+    if (MENU_ROWS > 8) C2D_DrawRectSolid(317, 27.0f + 136.0f * (float)menuScr / (float)MENU_ROWS, Z_MARK, 3, 136.0f * 8.0f / (float)MENU_ROWS, cDim);
+    TF(6, 166, 0.36f, 308, cGC, "%s", statusMsg);
+    if (syncMsg2[0]) TF(6, 182, 0.34f, 308, cGold, "%s", syncMsg2);
+    TF(6, 200, 0.34f, 308, cText, "up/down: pick   A or </>: change / run   B: close");
+    TF(6, 214, 0.34f, 308, cDim, "CSV file: SD card /3ds/pokewalker/export.csv");
 }
 
 static void drawBottomLog(void) {
@@ -5408,9 +5407,9 @@ static void drawStoryDet(void) {
     static const char *const bn[2] = { "NEEDS FIRST", "HOW" };
     for (int b = 0; b != 2; b++) {
         if (!blocks[b][0]) continue;
-        C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 13, cDark);
+        C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 14, cDark);
         TF(8, y, 0.36f, 384, cGold, "%s", bn[b]);
-        y += 14;
+        y += 16;
         const char *p = blocks[b];
         while (*p) {
             char line[80];
@@ -5418,7 +5417,7 @@ static void drawStoryDet(void) {
             if (n > 79) n = 79;
             memcpy(line, p, n); line[n] = 0;
             TF(12, y, 0.38f, 380, b ? cText : cRed, "%s", line);
-            y += 14;
+            y += 16;
             p += n; if (*p == '|') p++;
         }
         y += 4;
@@ -14965,7 +14964,7 @@ static void autoSave(void) {
 static void menuAct(int r) {
     switch (r) {
     case 0: theme = (theme + 1) % 4; initColors(); saveGame(); break;
-    case 1: bigText = !bigText; saveGame(); break;
+    case 1: bigText = bigText == 0 ? 2 : bigText == 2 ? 1 : 0; saveGame(); break;
     case 2: musicOn = !musicOn; musicApply(); saveGame(); break;
     case 3: logOpen = 1; logSel = 0; break;
     case 4: syncCart(); break;
@@ -15005,10 +15004,10 @@ static void menuInput(u32 down, u32 rep) {
     if (down & KEY_TOUCH) {
         touchPosition t;
         hidTouchRead(&t);
-        if (t.py >= 27 && t.py < 27 + 9 * 16) { menuRow = menuScr + (t.py - 27) / 16; act = 1; vdir = t.px < 160 ? -1 : 1; }
+        if (t.py >= 27 && t.py < 27 + 8 * 17) { menuRow = menuScr + (t.py - 27) / 17; act = 1; vdir = t.px < 160 ? -1 : 1; }
     }
     if (menuRow < menuScr) menuScr = menuRow;
-    if (menuRow >= menuScr + 9) menuScr = menuRow - 8;
+    if (menuRow >= menuScr + 8) menuScr = menuRow - 7;
     if (menuRow >= 10) { if (vdir) menuVol(menuRow, vdir); }
     else if (act) menuAct(menuRow);
     if (down & KEY_B) {
@@ -15931,7 +15930,8 @@ static void toolMove(int dir) {
     do { i = (i + dir + nGItems) % nGItems; } while (gItems[i].page < 0);
     toolSel = gItems[i].page; toolScr = 0; toolBuild();
 }
-#define TOOL_LINES 17
+#define TOOL_LINES 14
+#define TOOL_PITCH 15.0f
 static u32 gStyleCol(int st) {
     switch (st) {
         case 1: return cGold; case 2: return cDim; case 3: return cGC; case 4: return cRed; case 5: return cCyan; case 6: return cGold;
@@ -15971,16 +15971,16 @@ static void tmDrawList(void) {
     for (int r = 0; r != TOOL_LINES; r++) {
         int i = tmTop + r;
         if (i >= nTm) break;
-        float y = 28.0f + (float)r * 12.4f;
+        float y = 28.0f + (float)r * TOOL_PITCH;
         char nm[48];
         tmName(tmIdx[i], nm, sizeof nm);
-        if (i == tmSel) C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 13, cSel);
+        if (i == tmSel) C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 14, cSel);
         TF(8, y, 0.36f, 250, i == tmSel ? cText : cDim, "%s", nm);
         int rn = tmRenewable(tmIdx[i]);
         TRF(392, y, 0.34f, 120, rn ? cGC : cGold, "%s", rn ? "Renewable" : "Not renewable");
     }
     if (nTm > TOOL_LINES) {
-        float h = 205.0f * (float)TOOL_LINES / (float)nTm, y0 = 28.0f + 205.0f * (float)tmTop / (float)nTm;
+        float h = TOOL_LINES * TOOL_PITCH * (float)TOOL_LINES / (float)nTm, y0 = 28.0f + TOOL_LINES * TOOL_PITCH * (float)tmTop / (float)nTm;
         C2D_DrawRectSolid(397, y0, Z_MARK, 3, h < 6 ? 6 : h, cDim);
     }
 }
@@ -16006,7 +16006,7 @@ static void tmDrawDetail(void) {
             if (n > sizeof buf - 1) n = sizeof buf - 1;
             memcpy(buf, t + pos, n); buf[n] = 0;
             TF(x, y, 0.36f, 312 - x, gl[i].st == 2 ? cDim : cText, "%s%s", pos ? "  " : "", buf);
-            y += 12.5f; pos += n;
+            y += 15.0f; pos += n;
         }
     }
     TF(8, 214, 0.34f, 304, cDim, "up/down: choose   left/right: jump 10   B: back");
@@ -16045,7 +16045,7 @@ static void drawToolTop(void) {
             int g = toolCatList[toolCatSel], r = 0;
             C2D_DrawRectSolid(0, 27, Z_ROW, 396, 14, cDark);
             TF(8, 28, 0.4f, 380, cGold, "%s", gGroupName(g));
-            for (int i = 0; i != gNp && r < 16; i++) if (gp[i].grp == g && gp[i].name[0] != '~') { TF(14, 46.0f + (float)r * 11.8f, 0.36f, 370, cText, "%s", gp[i].name); r++; }
+            for (int i = 0; i != gNp && r < 13; i++) if (gp[i].grp == g && gp[i].name[0] != '~') { TF(14, 46.0f + (float)r * 14.0f, 0.36f, 370, cText, "%s", gp[i].name); r++; }
         }
         return;
     }
@@ -16056,10 +16056,10 @@ static void drawToolTop(void) {
         int k = toolScr + r;
         if (k >= nGl) break;
         const GLine *l = &gl[k];
-        float y = 28.0f + (float)r * 12.4f;
+        float y = 28.0f + (float)r * TOOL_PITCH;
         float x = 8;
-        if (l->st == 1) C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 12, cDark);
-        if (toolRead && gTickPg && k == toolCur) C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 13, cSel);
+        if (l->st == 1) C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 14, cDark);
+        if (toolRead && gTickPg && k == toolCur) C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 14, cSel);
         if (l->flag || l->ck) {
             int d = l->ck ? gDone(l) : gFlagSet(l->flag);
             TF(8, y, 0.36f, 24, d ? cGC : cDim, "%s", d ? "[x]" : "[ ]");
@@ -16104,7 +16104,7 @@ static void drawToolTop(void) {
         }
     }
     if (nGl > TOOL_LINES) {
-        float h = 205.0f * (float)TOOL_LINES / (float)nGl, y0 = 28.0f + 205.0f * (float)toolScr / (float)nGl;
+        float h = TOOL_LINES * TOOL_PITCH * (float)TOOL_LINES / (float)nGl, y0 = 28.0f + TOOL_LINES * TOOL_PITCH * (float)toolScr / (float)nGl;
         C2D_DrawRectSolid(397, y0, Z_MARK, 3, h < 6 ? 6 : h, cDim);
     }
 }
@@ -16256,11 +16256,11 @@ static void drawEvDetail(void) {
     float y = 30;
     if (evWhere[0]) { TF(8, y, 0.4f, 384, cCyan, "Where: %s", evWhere); y += 18; }
     int shown = 0;
-    for (int i = evDetScr; i < nEvL && shown < 14; i++, shown++) {
+    for (int i = evDetScr; i < nEvL && shown < 12; i++, shown++) {
         const EvL *l = &evL[i];
         if (l->st == 6) { C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 13, cDark); TF(8, y, 0.36f, 384, cGold, "%s", l->t); }
         else TF(12, y, 0.36f, 380, l->st == 4 ? cRed : gStyleCol(l->st), "%s", l->t);
-        y += 13.5f;
+        y += 15.5f;
     }
     if (evDetScr + shown < nEvL) TR(394, 222, 0.34f, cDim, "more...");
 }
@@ -16268,7 +16268,7 @@ static void toolInput(u32 down, u32 rep) {
     if (!gBin) { if (down & KEY_B) { toolCloseScreen(); homeOpen = 1; } return; }
     if (evDet) {
         if (down & KEY_B) { evDet = 0; return; }
-        if (rep & KEY_DOWN) { if (evDetScr + 14 < nEvL) evDetScr++; }
+        if (rep & KEY_DOWN) { if (evDetScr + 12 < nEvL) evDetScr++; }
         if (rep & KEY_UP) { if (evDetScr > 0) evDetScr--; }
         if ((down & KEY_Y) && evDetLine >= 0 && gl[evDetLine].ck) { gTick(&gl[evDetLine]); toolBuild(); }
         if (down & KEY_X) evShowMap();
