@@ -603,7 +603,9 @@ static void initDefaults(void) {
         unlocked[ci] = (strncmp(courses[ci].unlock, "Default", 7) == 0) ? 1 : 0;
 }
 
+static void phStampWalker(void);
 static void saveGame(void) {
+    phStampWalker();
     mkdir(SAVE_ROOT "/3ds", 0777);
     mkdir(SAVE_DIR, 0777);
     FILE *f = fopen(SAVE_PATH, "wb");
@@ -17976,37 +17978,76 @@ static void drawHomeTop(void) {
 }
 
 /* top screen of Settings and backup: what the app is, and a one-glance look at the loaded save */
-/* ----- Sync with phone: what this app shares (Pokedex marks). Their change times are kept in
-   dexmarks.time next to dexmarks.cfg (phStamp in phonesend.h). ----- */
+/* ----- Sync with phone: what this app shares (Pokedex marks, Pokewalker caught marks). Their change
+   times are kept in dexmarks.time and walker.time next to dexmarks.cfg and save.bin (phStamp in phonesend.h). ----- */
 #define MARK_TIME SAVE_DIR "/dexmarks.time"
 static void phStampMarks(void) { phStamp(DX_MARKS, 0, 1, 3, MARK_TIME, dxMark + 1, 493); }
+#define WALKER_TIME SAVE_DIR "/walker.time"
+#define PH_NWALK (NUM_COURSES * MAX_POKE)
+/* save.bin: 6 header bytes, then caught[course][slot] */
+static void phStampWalker(void) { phStamp(SAVE_PATH, 0, 6, 1, WALKER_TIME, &caught[0][0], PH_NWALK); }
+/* a slot's key: course and Pokemon name (and which of the same pair it is), so the course list can grow */
+static unsigned long phWalkerKey(int ci, int i) {
+    char k[96]; int occ = 0;
+    for (int j = 0; j != i; j++) occ += !strcmp(courses[ci].pokemon[j].name, courses[ci].pokemon[i].name);
+    snprintf(k, sizeof k, "%s/%s", courses[ci].name, courses[ci].pokemon[i].name);
+    return phKey(k, occ);
+}
 static int phoneBuildSync(PhBuf *b) {
     dxMarksLoad();
-    PhItem *it = (PhItem *)calloc(493, sizeof *it);
-    unsigned long *t = (unsigned long *)calloc(494, sizeof *t);
-    if (!it || !t) { free(it); free(t); return 0; }
-    phSyncBegin(b, 1);
+    int cap = NUM_COURSES * (MAX_POKE + 1) > 493 ? NUM_COURSES * (MAX_POKE + 1) : 493;
+    PhItem *it = (PhItem *)calloc((size_t)cap, sizeof *it);
+    unsigned long *t = (unsigned long *)calloc(PH_NWALK > 494 ? PH_NWALK : 494, sizeof *t);
+    char (*det)[40] = (char (*)[40])calloc(PH_NWALK, 40);
+    if (!it || !t || !det) { free(it); free(t); free(det); return 0; }
+    phSyncBegin(b, 2);
+    phTimesLoad(WALKER_TIME, t, PH_NWALK);
+    int k = 0;
+    for (int ci = 0; ci != NUM_COURSES; ci++) {
+        it[k++] = (PhItem){ 0, 0, PH_HEADER, 0, courses[ci].name, courses[ci].unlock };
+        for (int i = 0; i != courses[ci].nPokemon && i != MAX_POKE; i++) {
+            const Entry *e = &courses[ci].pokemon[i];
+            snprintf(det[ci * MAX_POKE + i], 40, "Lv %d, group %c, from %d steps", e->level, e->group, e->steps);
+            it[k++] = (PhItem){ phWalkerKey(ci, i), caught[ci][i] ? 1 : 0, 0, t[ci * MAX_POKE + i], e->name, det[ci * MAX_POKE + i] };
+        }
+    }
+    phSyncList(b, "walker", "Pokewalker courses", it, k);
     phTimesLoad(MARK_TIME, t + 1, 493);
     for (int sp = 1; sp <= 493; sp++) it[sp - 1] = (PhItem){ (unsigned long)sp, (unsigned char)(dxMark[sp] & 3), 0, t[sp], "", "" };
     phSyncList(b, "dexmark", "Pokedex marks", it, 493);
-    free(it); free(t);
+    free(it); free(t); free(det);
     return !b->bad;
 }
+typedef struct { unsigned long *mt, *wt; } PhApplyCtx;
 static void phoneApplyItem(const char *list, unsigned long key, unsigned value, unsigned long time, void *ctx) {
-    unsigned long *mt = (unsigned long *)ctx;
-    if (!strcmp(list, "dexmark") && key >= 1 && key <= 493) { dxMark[key] = (u8)(value & 3); mt[key] = time; }
+    PhApplyCtx *c = (PhApplyCtx *)ctx;
+    if (!strcmp(list, "dexmark") && key >= 1 && key <= 493) { dxMark[key] = (u8)(value & 3); c->mt[key] = time; }
+    else if (!strcmp(list, "walker")) {
+        for (int ci = 0; ci != NUM_COURSES; ci++)
+            for (int i = 0; i != courses[ci].nPokemon && i != MAX_POKE; i++)
+                if (phWalkerKey(ci, i) == key) { caught[ci][i] = (unsigned char)(value & 1); c->wt[ci * MAX_POKE + i] = time; return; }
+    }
 }
 static int phoneApplySync(const unsigned char *p, unsigned long n) {
     dxMarksLoad();
-    unsigned long *mt = (unsigned long *)calloc(494, sizeof *mt);
-    if (!mt) return -1;
-    phTimesLoad(MARK_TIME, mt + 1, 493);
-    int r = phSyncRead(p, n, phoneApplyItem, mt);
-    if (r == 0) {
-        dxMarksSave();                              /* stamps what changed with the time of now ... */
-        phTimesSave(MARK_TIME, mt + 1, 493);        /* ... so the merged times are written after it */
+    PhApplyCtx c;
+    c.mt = (unsigned long *)calloc(494, sizeof *c.mt);
+    c.wt = (unsigned long *)calloc(PH_NWALK, sizeof *c.wt);
+    int r = -1;
+    if (c.mt && c.wt) {
+        phTimesLoad(MARK_TIME, c.mt + 1, 493);
+        phTimesLoad(WALKER_TIME, c.wt, PH_NWALK);
+        r = phSyncRead(p, n, phoneApplyItem, &c);
+        if (r == 0) {
+            const char *keep = statusMsg;
+            dxMarksSave(); saveGame();                  /* these stamp what changed with the time of now ... */
+            statusMsg = keep;                           /* (saveGame says "Saved") */
+            phTimesSave(MARK_TIME, c.mt + 1, 493);      /* ... so the merged times are written after them */
+            phTimesSave(WALKER_TIME, c.wt, PH_NWALK);
+            rebuildVis();
+        }
     }
-    free(mt);
+    free(c.mt); free(c.wt);
     return r;
 }
 

@@ -1,3 +1,6 @@
+Version 2.1.14
+- Sync with phone: the Pokewalker caught marks of every course now sync too (both ways, newest change wins; change times in walker.time). The phone app (DS Companion 0.3.0) lists them per course.
+
 Version 2.1.13
 - Settings: "Send save to phone" is now "Sync with phone". Besides the save it sends your Pokedex marks to the DS Companion app on the phone and takes back the marks changed there (needs DS Companion 0.2.0). When a mark was changed on both, the newest change wins; change times are kept in dexmarks.time.
 
