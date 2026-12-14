@@ -1,3 +1,7 @@
+Version 2.6.0
+- Sync with phone: the Pokewalker planner now syncs both ways too: unlocked courses, the wishlist and the planner settings (watts, weaken strategy, steps per stroll, steps per day, type bonus); newest change wins, change times in wunlock.time, wish.time and wplan.time. The watts log and the Recommended next actions page also go to the phone (to read). Needs DS Companion 0.9.0 on the phone.
+- Sync with phone: a phone answer applied before any tick time was read could write a broken ticks.time; fixed.
+
 Version 2.5.0
 - Sync with phone: the app now tells the phone which data files it has (with a checksum each) and sends, right after the sync, only the ones the phone asks for: missing or changed since a newer app build. Files: Pokedex data, guide pages, other-games locations, Pokewalker courses, encounter tables, sprites, cries, town map, NPC texts and trainer teams (all made from your own cartridge or this app; about 10 MB the first time, one transfer each with its own progress). The first sync after starting the app reads the files once to check them, so it takes a second or two longer. Needs Gen 4-5 Companion / DS Companion 0.8.0 on the phone; older phone apps still get the Pokedex data as before.
 

@@ -17986,7 +17986,8 @@ static void drawHomeTop(void) {
 
 /* top screen of Settings and backup: what the app is, and a one-glance look at the loaded save */
 /* ----- Sync with phone: what this app shares (Pokedex marks, Pokewalker caught marks, the Today and This week
-   ticks, and to read only: the Story list and its suggested next step; plus the data files the phone asks for). The change times of the marks are kept in dexmarks.time and
+   ticks, the Pokewalker planner (unlocked courses, wishlist, settings), and to read only: the Story list, its
+   suggested next step, Recommended next actions and the watts log; plus the data files the phone asks for). The change times of the marks are kept in dexmarks.time and
    walker.time next to dexmarks.cfg and save.bin (phStamp in phonesend.h). ----- */
 #define MARK_TIME SAVE_DIR "/dexmarks.time"
 static void phStampMarks(void) { phStamp(DX_MARKS, 0, 1, 3, MARK_TIME, dxMark + 1, 493); }
@@ -18046,6 +18047,7 @@ static void phKTLoad(void) {
     fclose(f);
 }
 static void phKTSave(void) {
+    phKTLoad();                                         /* (an answer can be applied before anything was read) */
     FILE *f = fopen(TICK_TIME, "wb");
     if (!f) return;
     for (int i = 0; i != phKTn; i++) {
@@ -18401,8 +18403,92 @@ static int phoneMore(void) {
 }
 #define WALKER_TIME SAVE_DIR "/walker.time"
 #define PH_NWALK (NUM_COURSES * MAX_POKE)
-/* save.bin: 6 header bytes, then caught[course][slot] */
-static void phStampWalker(void) { phStamp(SAVE_PATH, 0, 6, 1, WALKER_TIME, &caught[0][0], PH_NWALK); }
+/* The Pokewalker planner on the phone: unlocked courses, the wishlist and the planner settings sync both ways
+   (newest change wins); the watts log goes to the phone to read. Change times: wunlock.time, wish.time and
+   wplan.time; wish.prev and wplan.prev keep the last saved values to see what changed. */
+#define UNLOCK_TIME SAVE_DIR "/wunlock.time"
+#define WISH_PREV SAVE_DIR "/wish.prev"
+#define WISH_TIME SAVE_DIR "/wish.time"
+#define PLAN_PREV SAVE_DIR "/wplan.prev"
+#define PLAN_TIME SAVE_DIR "/wplan.time"
+#define PH_NWISH (2 * MAX_NAMES)
+#define PH_NPLAN 8
+/* planner settings as bytes: watts (4, little-endian), weaken strategy, steps per stroll, steps per day, type bonus */
+static void phPlanBytes(unsigned char *p) {
+    for (int i = 0; i != 4; i++) p[i] = (unsigned char)((planWatts >> (8 * i)) & 255);
+    p[4] = (unsigned char)planStrat; p[5] = (unsigned char)planMode; p[6] = (unsigned char)planSpd; p[7] = (unsigned char)advOn;
+}
+static void phPrevSave(const char *path, const unsigned char *p, int n) {
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    if (fwrite(p, 1, (size_t)n, f) != (size_t)n) {}
+    fclose(f);
+}
+/* save.bin: 6 header bytes, then caught[course][slot], then unlocked[course] */
+static void phStampWalker(void) {
+    phStamp(SAVE_PATH, 0, 6, 1, WALKER_TIME, &caught[0][0], PH_NWALK);
+    phStamp(SAVE_PATH, 0, 6 + PH_NWALK, 1, UNLOCK_TIME, unlocked, NUM_COURSES);
+    phStamp(WISH_PREV, 0, 0, 1, WISH_TIME, &wish[0][0], PH_NWISH);
+    phPrevSave(WISH_PREV, &wish[0][0], PH_NWISH);
+    unsigned char pl[PH_NPLAN];
+    phPlanBytes(pl);
+    phStamp(PLAN_PREV, 0, 0, 0xFF, PLAN_TIME, pl, PH_NPLAN);
+    phPrevSave(PLAN_PREV, pl, PH_NPLAN);
+}
+static unsigned long phNameKey(const char *what, const char *name) {
+    char k[96];
+    snprintf(k, sizeof k, "%s/%s", what, name);
+    return phKey(k, 0);
+}
+static void phPlannerLists(PhBuf *b, PhItem *it) {
+    unsigned long *t = (unsigned long *)calloc(PH_NWISH, sizeof *t);
+    if (!t) { b->bad = 1; return; }
+    int k = 0;
+    phTimesLoad(UNLOCK_TIME, t, NUM_COURSES);
+    for (int ci = 0; ci != NUM_COURSES; ci++) {
+        int def = strncmp(courses[ci].unlock, "Default", 7) == 0;
+        it[k++] = (PhItem){ phNameKey("unlock", courses[ci].name), unlocked[ci] ? 1 : 0, (unsigned char)(def ? PH_LOCKED : 0), t[ci], courses[ci].name, courses[ci].unlock };
+    }
+    phSyncList(b, "wunlock", "Pokewalker courses unlocked", it, k);
+    phTimesLoad(WISH_TIME, t, PH_NWISH);
+    k = 0;
+    for (int kind = 0; kind != 2; kind++)
+        for (int i = 0; i != nNames[kind]; i++)
+            it[k++] = (PhItem){ phNameKey(kind == KIND_POKE ? "wish/pokemon" : "wish/item", names[kind][i]), wish[kind][i] ? 1 : 0, 0,
+                                t[kind * MAX_NAMES + i], names[kind][i], kind == KIND_POKE ? "Pokemon" : "item" };
+    phSyncList(b, "wish", "Pokewalker wishlist", it, k);
+    static const char *const pn[PH_NPLAN] = { "watts 0", "watts 1", "watts 2", "watts 3", "weaken to HP", "steps per stroll", "steps per day", "type bonus" };
+    unsigned char pl[PH_NPLAN];
+    phPlanBytes(pl);
+    phTimesLoad(PLAN_TIME, t, PH_NPLAN);
+    for (int i = 0; i != PH_NPLAN; i++) it[i] = (PhItem){ (unsigned long)(i + 1), pl[i], 0, t[i], pn[i], "" };
+    phSyncList(b, "wplan", "Pokewalker planner", it, PH_NPLAN);
+    static char hl[MAX_HIST][28];
+    for (int h = 0; h != nHist; h++) {
+        snprintf(hl[h], sizeof hl[h], "%ld %ld", histT[h], histW[h]);
+        it[h] = (PhItem){ (unsigned long)(h + 1), 0, PH_NOTE | PH_LOCKED, 0, hl[h], "" };
+    }
+    phSyncList(b, "whist", "Watts log", it, nHist);
+    free(t);
+}
+/* Recommended next actions (WALKTHROUGH), worked out here from the save as the 3DS page shows it: the lines are
+   built after the ones in use and taken away again, so an open guide page is not touched. */
+static void phNextActions(PhBuf *b, PhItem *it) {
+    static char lab[96][64], det[96][64];
+    int n0 = nGl, d0 = gDynN, k = 0;
+    buildNextActions();
+    for (int i = n0; i < nGl && k < 96; i++) {
+        const char *t = gl[i].t, *sep = strchr(t, '\1');
+        size_t n = sep ? (size_t)(sep - t) : strlen(t);
+        if (n > 63) n = 63;
+        memcpy(lab[k], t, n); lab[k][n] = 0;
+        snprintf(det[k], sizeof det[k], "%s", sep ? sep + 1 : "");
+        it[k] = (PhItem){ (unsigned long)(k + 1), gl[i].st, PH_NOTE | PH_LOCKED, 0, lab[k], det[k] };
+        k++;
+    }
+    nGl = n0; gDynN = d0;
+    phSyncList(b, "page.nextact", "Recommended next actions", it, k);
+}
 /* a slot's key: course and Pokemon name (and which of the same pair it is), so the course list can grow */
 static unsigned long phWalkerKey(int ci, int i) {
     char k[96]; int occ = 0;
@@ -18414,11 +18500,13 @@ static int phoneBuildSync(PhBuf *b) {
     dxMarksLoad();
     int cap = NUM_COURSES * (MAX_POKE + 1) > 493 ? NUM_COURSES * (MAX_POKE + 1) : 493;
     if (cap < (int)(sizeof(storyList) / sizeof(storyList[0]))) cap = (int)(sizeof(storyList) / sizeof(storyList[0]));
+    if (cap < nNames[0] + nNames[1]) cap = nNames[0] + nNames[1];
+    if (cap < MAX_HIST + 96) cap = MAX_HIST + 96;
     PhItem *it = (PhItem *)calloc((size_t)cap, sizeof *it);
     unsigned long *t = (unsigned long *)calloc(PH_NWALK > 494 ? PH_NWALK : 494, sizeof *t);
     char (*det)[40] = (char (*)[40])calloc(PH_NWALK, 40);
     if (!it || !t || !det) { free(it); free(t); free(det); return 0; }
-    phSyncBegin(b, 7);
+    phSyncBegin(b, 12);
     phTimesLoad(WALKER_TIME, t, PH_NWALK);
     int k = 0;
     for (int ci = 0; ci != NUM_COURSES; ci++) {
@@ -18436,10 +18524,12 @@ static int phoneBuildSync(PhBuf *b) {
     phStoryLists(b, it);
     phTickLists(b, it);
     phDataList(b, it);
+    phPlannerLists(b, it);
+    phNextActions(b, it);
     free(it); free(t); free(det);
     return !b->bad;
 }
-typedef struct { unsigned long *mt, *wt; int ticks; } PhApplyCtx;
+typedef struct { unsigned long *mt, *wt, *ut, *st, *pt; int ticks, plan; unsigned char pl[PH_NPLAN]; } PhApplyCtx;
 static void phoneApplyItem(const char *list, unsigned long key, unsigned value, unsigned long time, void *ctx) {
     PhApplyCtx *c = (PhApplyCtx *)ctx;
     if (!strcmp(list, "dexmark") && key >= 1 && key <= 493) { dxMark[key] = (u8)(value & 3); c->mt[key] = time; }
@@ -18452,6 +18542,21 @@ static void phoneApplyItem(const char *list, unsigned long key, unsigned value, 
         if (list[0] == 't') phTodayRows(phTodayAns, &a); else phWeekRows(phWeekAns, &a);
         c->ticks |= a.hit;
     }
+    else if (!strcmp(list, "wunlock")) {
+        for (int ci = 0; ci != NUM_COURSES; ci++)
+            if (phNameKey("unlock", courses[ci].name) == key) {
+                if (strncmp(courses[ci].unlock, "Default", 7)) { unlocked[ci] = (unsigned char)(value & 1); c->ut[ci] = time; }
+                return;
+            }
+    }
+    else if (!strcmp(list, "wish")) {
+        for (int kind = 0; kind != 2; kind++)
+            for (int i = 0; i != nNames[kind]; i++)
+                if (phNameKey(kind == KIND_POKE ? "wish/pokemon" : "wish/item", names[kind][i]) == key) {
+                    wish[kind][i] = (unsigned char)(value & 1); c->st[kind * MAX_NAMES + i] = time; return;
+                }
+    }
+    else if (!strcmp(list, "wplan") && key >= 1 && key <= PH_NPLAN) { c->pl[key - 1] = (unsigned char)value; c->pt[key - 1] = time; c->plan = 1; }
     else if (!strcmp(list, "walker")) {
         for (int ci = 0; ci != NUM_COURSES; ci++)
             for (int i = 0; i != courses[ci].nPokemon && i != MAX_POKE; i++)
@@ -18463,25 +18568,44 @@ static int phoneApplySync(const unsigned char *p, unsigned long n) {
     toolLoad(); tdLoad(); twLoad();
     phWantPair = 0; phWantData = 0; phDataSent = 0;
     PhApplyCtx c;
-    c.ticks = 0;
+    c.ticks = 0; c.plan = 0;
+    phPlanBytes(c.pl);
     c.mt = (unsigned long *)calloc(494, sizeof *c.mt);
     c.wt = (unsigned long *)calloc(PH_NWALK, sizeof *c.wt);
+    c.ut = (unsigned long *)calloc(NUM_COURSES, sizeof *c.ut);
+    c.st = (unsigned long *)calloc(PH_NWISH, sizeof *c.st);
+    c.pt = (unsigned long *)calloc(PH_NPLAN, sizeof *c.pt);
     int r = -1;
-    if (c.mt && c.wt) {
+    if (c.mt && c.wt && c.ut && c.st && c.pt) {
         phTimesLoad(MARK_TIME, c.mt + 1, 493);
         phTimesLoad(WALKER_TIME, c.wt, PH_NWALK);
+        phTimesLoad(UNLOCK_TIME, c.ut, NUM_COURSES);
+        phTimesLoad(WISH_TIME, c.st, PH_NWISH);
+        phTimesLoad(PLAN_TIME, c.pt, PH_NPLAN);
         r = phSyncRead(p, n, phoneApplyItem, &c);
+        if (r == 0 && c.plan) {                         /* the planner settings from the phone, checked as loadGame does */
+            long w = (long)c.pl[0] | ((long)c.pl[1] << 8) | ((long)c.pl[2] << 16) | ((long)c.pl[3] << 24);
+            if (w >= 0 && w <= 9999999) planWatts = w;
+            if (c.pl[4] < 4) planStrat = c.pl[4];
+            if (c.pl[5] < 7) planMode = c.pl[5];
+            if (c.pl[6] <= 50) planSpd = c.pl[6];
+            advOn = c.pl[7] ? 1 : 0;
+        }
         if (r == 0) {
             const char *keep = statusMsg;
             dxMarksSave(); saveGame();                  /* these stamp what changed with the time of now ... */
             statusMsg = keep;                           /* (saveGame says "Saved") */
             phTimesSave(MARK_TIME, c.mt + 1, 493);      /* ... so the merged times are written after them */
             phTimesSave(WALKER_TIME, c.wt, PH_NWALK);
+            phTimesSave(UNLOCK_TIME, c.ut, NUM_COURSES);
+            phTimesSave(WISH_TIME, c.st, PH_NWISH);
+            phTimesSave(PLAN_TIME, c.pt, PH_NPLAN);
             if (c.ticks) { tdSave(); twSave(); phKTSave(); }
+            rebuildWish();
             rebuildVis();
         }
     }
-    free(c.mt); free(c.wt);
+    free(c.mt); free(c.wt); free(c.ut); free(c.st); free(c.pt);
     return r;
 }
 
