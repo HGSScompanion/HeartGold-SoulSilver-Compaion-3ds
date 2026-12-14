@@ -1,3 +1,6 @@
+Version 2.12.0
+- Sync with phone: the phone can now ask for the map data of every place (places.bin): trainers with their teams, item balls, hidden items, buildings, and the doors, shops, people and signs of the world pictures. Needs a newer phone app; older ones ignore it.
+
 Version 2.11.0
 - Sync with phone: the phone can now ask for the Johto Pokedex list (regdex.bin), so it can show Johto numbers like this app does. Needs a newer phone app; older ones ignore it.
 

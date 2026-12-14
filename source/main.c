@@ -18627,13 +18627,55 @@ static void phGenRegDex(PhBuf *o) {
     phPutLStr(o, "Johto"); phPut8(o, 3); phPut16(o, 256);
     for (int i = 0; i != 256; i++) phPut16(o, dxJoSp[i]);
 }
+/* places.bin: "PLC1", u16 places (the same order as mapenc.bin), per place: str name; u16 trainers { u16 id, u16 event flag,
+   str class, str name, str floor, u8 n, n x { u16 species, u8 level } }; u16 item balls { str item, str floor };
+   u16 hidden items { str item, str floor }; u16 buildings { str name }; u8 pictures { str label, u16 w, u16 h, u16 points
+   { i16 x, i16 y, u8 kind, u16 ref, str label, kind 4: str class, str name, u8 n, n x { u16 species, u8 level }; kind 6: str shop text } }.
+   Strings: u16 length + bytes; numbers big-endian. */
+static void phPlMons(PhBuf *o, int n, const unsigned char *lv, const unsigned short *sp) {
+    phPut8(o, (unsigned long)n);
+    for (int k = 0; k != n; k++) { phPut16(o, sp[k]); phPut8(o, lv[k]); }
+}
+static void phGenPlaces(PhBuf *o) {
+    phPutBytes(o, "PLC1", 4); phPut16(o, NUM_MAPLOC);
+    for (int i = 0; i != NUM_MAPLOC; i++) {
+        const MapInfo *I = &mapInfo[i];
+        phPutLStr(o, mapLoc[i].name);
+        phPut16(o, I->tn);
+        for (int k = I->t0; k != I->t0 + I->tn; k++) {
+            const MapTr *t = &mapTr[k];
+            phPut16(o, t->id); phPut16(o, (unsigned long)(0x550 + t->id));
+            phPutLStr(o, t->cls); phPutLStr(o, t->name); phPutLStr(o, t->fl); phPlMons(o, t->n, t->lv, t->sp);
+        }
+        phPut16(o, I->in);
+        for (int k = I->i0; k != I->i0 + I->in; k++) { phPutLStr(o, mapBall[k].name); phPutLStr(o, mapBall[k].fl); }
+        phPut16(o, I->hn);
+        for (int k = I->h0; k != I->h0 + I->hn; k++) { phPutLStr(o, mapHid[k].name); phPutLStr(o, mapHid[k].fl); }
+        phPut16(o, I->bn);
+        for (int k = I->b0; k != I->b0 + I->bn; k++) phPutLStr(o, mapBld[k]);
+        phPut8(o, worldN[i]);
+        for (int f = 0; f != worldN[i]; f++) {
+            const WorldEnt *E = &worldEnt[worldFirst[i] + f];
+            phPutLStr(o, E->lab); phPut16(o, E->w); phPut16(o, E->h); phPut16(o, E->ptn);
+            for (int q = 0; q != E->ptn; q++) {
+                const WorldPt *p = &worldPt[E->pt0 + q];
+                int ref = p->ref;
+                if (p->kind == 3) { int g = ref - 1 - (int)worldFirst[i]; ref = g >= 0 && g < worldN[i] ? g + 1 : 0; }     /* the picture it leads to, 1-based, 0 = none */
+                phPut16(o, (unsigned long)(unsigned short)p->px); phPut16(o, (unsigned long)(unsigned short)p->py);
+                phPut8(o, p->kind); phPut16(o, (unsigned long)ref); phPutLStr(o, p->lab);
+                if (p->kind == 4) { const SpTr *t = &spTr[p->ref]; phPutLStr(o, t->cls); phPutLStr(o, t->name); phPlMons(o, t->n, t->lv, t->sp); }
+                else if (p->kind == 6) phPutLStr(o, shopList[p->ref]);
+            }
+        }
+    }
+}
 /* the bytes of data file id (made now for 5, 6 and 9); *own: the caller frees *p */
 static int phDataGet(int id, unsigned char **p, unsigned long *n, int *own) {
     *p = NULL; *n = 0; *own = 0;
     if (id == 9) { *p = (unsigned char *)townmap_t3x; *n = (unsigned long)townmap_t3x_size; return 1; }
-    if (id == 5 || id == 6 || id == 13) {
+    if (id == 5 || id == 6 || id == 13 || id == 14) {
         PhBuf b = { 0 };
-        if (id == 5) phGenWalker(&b); else if (id == 13) phGenRegDex(&b); else phGenMapEnc(&b);
+        if (id == 5) phGenWalker(&b); else if (id == 13) phGenRegDex(&b); else if (id == 14) phGenPlaces(&b); else phGenMapEnc(&b);
         if (b.bad || !b.n) { phBufFree(&b); return 0; }
         *p = b.b; *n = b.n; *own = 1;
         return 1;
