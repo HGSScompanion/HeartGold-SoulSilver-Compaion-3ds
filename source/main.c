@@ -15027,8 +15027,8 @@ static void phoneBar(float y) {
 }
 static void phoneHelpTop(void) {
     TC(200, 52, 0.42f, cGold, "SYNC WITH PHONE");
-    TC(200, 70, 0.36f, cText, "Sends your save and Pokedex marks to the phone app");
-    TC(200, 84, 0.36f, cText, "and takes back the marks you changed on the phone.");
+    TC(200, 70, 0.36f, cText, "Sends your save, Story, Today and week ticks and marks");
+    TC(200, 84, 0.36f, cText, "to the phone app and takes back the ticks changed there.");
     TC(200, 102, 0.34f, cDim, "Open the phone app, press A here, type its address and code.");
     TC(200, 116, 0.34f, cDim, "Same 2.4 GHz Wi-Fi (not a guest network), or the phone's hotspot.");
 }
@@ -15535,7 +15535,9 @@ static void tdLoad(void) {
     fclose(f);
 }
 static int tdHas(unsigned k) { for (int i = 0; i != tdN; i++) if (tdKey[i] == k) return 1; return 0; }
+static void phTickStamp(int week, unsigned k);
 static void tdToggle(unsigned k) {
+    phTickStamp(0, k);
     tdLoad();
     for (int i = 0; i != tdN; i++) if (tdKey[i] == k) { tdKey[i] = tdKey[--tdN]; tdSave(); return; }
     if (tdN < 96) { tdKey[tdN++] = k; tdSave(); }
@@ -15568,6 +15570,7 @@ static void twLoad(void) {
 }
 static int twHas(unsigned k) { twLoad(); for (int i = 0; i != twN; i++) if (twKey[i] == k) return 1; return 0; }
 static void twToggle(unsigned k) {
+    phTickStamp(1, k);
     twLoad();
     for (int i = 0; i != twN; i++) if (twKey[i] == k) { twKey[i] = twKey[--twN]; twSave(); return; }
     if (twN < 160) { twKey[twN++] = k; twSave(); }
@@ -17978,15 +17981,15 @@ static void drawHomeTop(void) {
 }
 
 /* top screen of Settings and backup: what the app is, and a one-glance look at the loaded save */
-/* ----- Sync with phone: what this app shares (Pokedex marks, Pokewalker caught marks, and to read only:
-   the Story list and its suggested next step). The change times of the marks are kept in dexmarks.time and
+/* ----- Sync with phone: what this app shares (Pokedex marks, Pokewalker caught marks, the Today and This week
+   ticks, and to read only: the Story list and its suggested next step). The change times of the marks are kept in dexmarks.time and
    walker.time next to dexmarks.cfg and save.bin (phStamp in phonesend.h). ----- */
 #define MARK_TIME SAVE_DIR "/dexmarks.time"
 static void phStampMarks(void) { phStamp(DX_MARKS, 0, 1, 3, MARK_TIME, dxMark + 1, 493); }
 #ifndef PH_NOTE
 #define PH_NOTE 8       /* a line of text in a list, not a tick */
 #endif
-#define PH_STORY_DET 200
+#define PH_STORY_DET 256
 /* appends a, then b with the Story screen's line breaks ('|') as spaces */
 static void phCat(char *d, const char *a, const char *b) {
     size_t n = strlen(d);
@@ -18020,6 +18023,202 @@ static void phStoryLists(PhBuf *b, PhItem *it) {
     phSyncList(b, "next", "Suggested next step", &nx, 1);
     free(det);
 }
+/* The Today and This week pages' ticks. A row is done when the save says so, flipped by a manual tick (gDone);
+   the phone gets "done" and sends back "done", turned into the manual tick again here. Keys carry the day (Today)
+   or the week (This week), so yesterday's ticks never come back. Change times: ticks.time (key, time pairs). */
+#define TICK_TIME SAVE_DIR "/ticks.time"
+#define PH_NKT 256
+#define PH_TKMAX 200
+static unsigned long phKTk[PH_NKT], phKTt[PH_NKT];
+static int phKTn = -1;
+static unsigned long phLe32(const unsigned char *b) { return (unsigned long)b[0] | (unsigned long)b[1] << 8 | (unsigned long)b[2] << 16 | (unsigned long)b[3] << 24; }
+static void phKTLoad(void) {
+    if (phKTn >= 0) return;
+    phKTn = 0;
+    FILE *f = fopen(TICK_TIME, "rb");
+    if (!f) return;
+    unsigned char r[8];
+    while (phKTn < PH_NKT && fread(r, 1, 8, f) == 8) { phKTk[phKTn] = phLe32(r); phKTt[phKTn++] = phLe32(r + 4); }
+    fclose(f);
+}
+static void phKTSave(void) {
+    FILE *f = fopen(TICK_TIME, "wb");
+    if (!f) return;
+    for (int i = 0; i != phKTn; i++) {
+        unsigned char r[8];
+        for (int j = 0; j != 4; j++) { r[j] = (unsigned char)(phKTk[i] >> (8 * j)); r[4 + j] = (unsigned char)(phKTt[i] >> (8 * j)); }
+        fwrite(r, 1, 8, f);
+    }
+    fclose(f);
+}
+static unsigned long phKTGet(unsigned long k) {
+    phKTLoad();
+    for (int i = 0; i != phKTn; i++) if (phKTk[i] == k) return phKTt[i];
+    return 0;
+}
+static void phKTSet(unsigned long k, unsigned long t) {
+    phKTLoad();
+    int at = -1, old = 0;
+    for (int i = 0; i != phKTn; i++) { if (phKTk[i] == k) { at = i; break; } if (phKTt[i] < phKTt[old]) old = i; }
+    if (at < 0) at = phKTn < PH_NKT ? phKTn++ : old;     /* full: the oldest goes */
+    phKTk[at] = k; phKTt[at] = t;
+}
+static int phWeekNo(void) { time_t t = time(NULL); struct tm *lt = localtime(&t); return tdToday() - (lt ? lt->tm_wday : 0); }
+static unsigned long phDayKey(unsigned k) { return ((unsigned long)k ^ ((unsigned long)(unsigned)tdToday() * 0x9E3779B1ul)) & 0xFFFFFFFFul; }
+static unsigned long phWeekKey(unsigned k) { return ((unsigned long)k ^ ((unsigned long)(unsigned)phWeekNo() * 0x85EBCA77ul)) & 0xFFFFFFFFul; }
+/* called by tdToggle / twToggle: a tick changed on the 3DS now */
+static void phTickStamp(int week, unsigned k) { phKTSet(week ? phWeekKey(k) : phDayKey(k), phNowSec()); phKTSave(); }
+/* "name\1where" as the label and "Where: where" */
+static void phSplit(const char *tx, char *lab, char *det) {
+    const char *w = strchr(tx, '\1');
+    size_t n = w ? (size_t)(w - tx) : strlen(tx);
+    if (n > 79) n = 79;
+    memcpy(lab, tx, n); lab[n] = 0;
+    det[0] = 0;
+    if (w && w[1]) phCat(det, "Where: ", w + 1);
+}
+/* the save flag of a ~events row (the This week page shares today's rows with the Today page) */
+static int phEvFlag(const char *tx) {
+    int ev = gFind("~events");
+    if (ev < 0) return 0;
+    const unsigned char *q = gBin + gp[ev].off, *qe = q + gp[ev].size;
+    while (q + 4 <= qe) {
+        const char *qt = (const char *)q + 4;
+        if (q[0] == 0 && !strcmp(qt, tx)) return q[2] | (q[3] << 8);
+        q += 4 + strlen(qt) + 1;
+    }
+    return 0;
+}
+static int phWday(void) { time_t t = time(NULL); struct tm *lt = localtime(&t); return lt ? lt->tm_wday % 7 : 0; }
+/* walks today's rows of the Today page: fn(key, the row's tick key, save flag, text) for each row with a tick */
+typedef void (*PhRowFn)(unsigned long key, unsigned k, int flag, const char *tx, void *ctx);
+static void phTodayRows(PhRowFn fn, void *ctx) {
+    int ev = gBin ? gFind("~events") : -1, wd = phWday();
+    if (ev < 0) return;
+    const unsigned char *p = gBin + gp[ev].off, *end = p + gp[ev].size;
+    while (p + 4 <= end) {
+        const char *tx = (const char *)p + 4;
+        int st = p[0], dm = p[1], fl = p[2] | (p[3] << 8);
+        p += 4 + strlen(tx) + 1;
+        if (st == 0 && tx[0] && ((dm >> wd) & 1)) { unsigned k = tdHash(tx); fn(phDayKey(k), k, fl, tx, ctx); }
+    }
+}
+/* the This week page: fn for each row of the other days (today's rows are ticked on the Today page) */
+static void phWeekRows(PhRowFn fn, void *ctx) {
+    int wk = gBin ? gFind("This week") : -1, wd = phWday();
+    if (wk < 0) return;
+    const unsigned char *p = gBin + gp[wk].off, *end = p + gp[wk].size;
+    char head[40] = "";
+    while (p + 4 <= end) {
+        const char *tx = (const char *)p + 4;
+        int st = p[0], fl = p[2] | (p[3] << 8);
+        p += 4 + strlen(tx) + 1;
+        if (st == 1) snprintf(head, sizeof head, "%s", tx);
+        else if (st == 0 && tx[0] && head[0] && strcasecmp(head, gDayName[wd])) {
+            char kb[200];
+            snprintf(kb, sizeof kb, "%s|%s", head, tx);
+            unsigned k = tdHash(kb);
+            fn(phWeekKey(k), k, fl, tx, ctx);
+        }
+    }
+}
+static void phTickLists(PhBuf *b, PhItem *it) {
+    char (*lab)[80] = (char (*)[80])calloc(PH_TKMAX, 80);
+    char (*det)[PH_STORY_DET] = (char (*)[PH_STORY_DET])calloc(PH_TKMAX, PH_STORY_DET);
+    if (!lab || !det) { free(lab); free(det); b->bad = 1; return; }
+    static const char *const mn[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    time_t now = time(NULL);
+    struct tm *lt = localtime(&now);
+    int wd = phWday(), n = 0;
+    char title[48];
+    snprintf(title, sizeof title, "Today: %s, %s %d", gDayName[wd], mn[lt ? lt->tm_mon % 12 : 0], lt ? lt->tm_mday : 1);
+    toolLoad(); tdLoad(); twLoad();
+    /* Today: the rows of today's weekday, with the notes under them added to their detail */
+    int ev = gBin ? gFind("~events") : -1;
+    if (ev >= 0) {
+        const unsigned char *p = gBin + gp[ev].off, *end = p + gp[ev].size;
+        int last = -1, notes = 0;
+        while (p + 4 <= end && n < PH_TKMAX) {
+            const char *tx = (const char *)p + 4;
+            int st = p[0], dm = p[1], fl = p[2] | (p[3] << 8);
+            p += 4 + strlen(tx) + 1;
+            if (!((dm >> wd) & 1) || !tx[0]) continue;
+            if (st == 0) {
+                unsigned k = tdHash(tx);
+                unsigned long key = phDayKey(k);
+                phSplit(tx, lab[n], det[n]);
+                it[n] = (PhItem){ key, (unsigned char)(gFlagSet((unsigned)fl) ^ tdHas(k)), 0, phKTGet(key), lab[n], det[n] };
+                last = n++; notes = 0;
+            } else if (st == 1) {
+                snprintf(lab[n], 80, "%s", tx);
+                it[n] = (PhItem){ 0, 0, PH_HEADER, 0, lab[n], "" };
+                n++; last = -1;
+            } else if (last >= 0) {
+                const char *t = tx;
+                while (*t == ' ') t++;
+                phCat(det[last], notes++ ? " " : det[last][0] ? "\n" : "", t);
+            }
+        }
+    }
+    phSyncList(b, "today", title, it, n);
+    /* This week: each day's heading, then its rows; today's rows show here too but tick on the Today list */
+    n = 0;
+    int wk = gBin ? gFind("This week") : -1;
+    if (wk >= 0) {
+        const unsigned char *p = gBin + gp[wk].off, *end = p + gp[wk].size;
+        char head[40] = "";
+        int isToday = 0;
+        while (p + 4 <= end && n < PH_TKMAX) {
+            const char *tx = (const char *)p + 4;
+            int st = p[0], fl = p[2] | (p[3] << 8);
+            p += 4 + strlen(tx) + 1;
+            if (st == 1) {
+                snprintf(head, sizeof head, "%s", tx);
+                isToday = !strcasecmp(head, gDayName[wd]);
+                snprintf(lab[n], 80, "%s%s", tx, isToday ? " (today)" : "");
+                it[n] = (PhItem){ 0, 0, PH_HEADER, 0, lab[n], "" };
+                n++;
+            } else if (st == 0 && tx[0] && head[0]) {
+                char kb[200];
+                snprintf(kb, sizeof kb, "%s|%s", head, tx);
+                unsigned k = tdHash(kb);
+                unsigned long key = phWeekKey(k);
+                phSplit(tx, lab[n], det[n]);
+                if (isToday) {
+                    phCat(det[n], det[n][0] ? "\n" : "", "Today's row: tick it on the Today list.");
+                    it[n] = (PhItem){ key, (unsigned char)(gFlagSet((unsigned)phEvFlag(tx)) ^ tdHas(tdHash(tx))), PH_LOCKED, 0, lab[n], det[n] };
+                } else {
+                    it[n] = (PhItem){ key, (unsigned char)(gFlagSet((unsigned)fl) ^ twHas(k)), 0, phKTGet(key), lab[n], det[n] };
+                }
+                n++;
+            }
+        }
+    }
+    phSyncList(b, "week", "This week", it, n);
+    free(lab); free(det);
+}
+/* the phone's answer for one Today or This week row */
+typedef struct { unsigned long key, time; int want, hit; } PhTickAns;
+static void phSetKey(unsigned *a, int *n, int cap, unsigned k, int on) {
+    for (int i = 0; i != *n; i++) if (a[i] == k) { if (!on) a[i] = a[--*n]; return; }
+    if (on && *n < cap) a[(*n)++] = k;
+}
+static void phTodayAns(unsigned long key, unsigned k, int flag, const char *tx, void *ctx) {
+    PhTickAns *a = (PhTickAns *)ctx;
+    (void)tx;
+    if (key != a->key || a->hit) return;
+    phSetKey(tdKey, &tdN, 96, k, a->want ^ gFlagSet((unsigned)flag));
+    if (a->time) phKTSet(key, a->time);
+    a->hit = 1;
+}
+static void phWeekAns(unsigned long key, unsigned k, int flag, const char *tx, void *ctx) {
+    PhTickAns *a = (PhTickAns *)ctx;
+    (void)tx;
+    if (key != a->key || a->hit) return;
+    phSetKey(twKey, &twN, 160, k, a->want ^ gFlagSet((unsigned)flag));
+    if (a->time) phKTSet(key, a->time);
+    a->hit = 1;
+}
 #define WALKER_TIME SAVE_DIR "/walker.time"
 #define PH_NWALK (NUM_COURSES * MAX_POKE)
 /* save.bin: 6 header bytes, then caught[course][slot] */
@@ -18039,7 +18238,7 @@ static int phoneBuildSync(PhBuf *b) {
     unsigned long *t = (unsigned long *)calloc(PH_NWALK > 494 ? PH_NWALK : 494, sizeof *t);
     char (*det)[40] = (char (*)[40])calloc(PH_NWALK, 40);
     if (!it || !t || !det) { free(it); free(t); free(det); return 0; }
-    phSyncBegin(b, 4);
+    phSyncBegin(b, 6);
     phTimesLoad(WALKER_TIME, t, PH_NWALK);
     int k = 0;
     for (int ci = 0; ci != NUM_COURSES; ci++) {
@@ -18055,13 +18254,19 @@ static int phoneBuildSync(PhBuf *b) {
     for (int sp = 1; sp <= 493; sp++) it[sp - 1] = (PhItem){ (unsigned long)sp, (unsigned char)(dxMark[sp] & 3), 0, t[sp], "", "" };
     phSyncList(b, "dexmark", "Pokedex marks", it, 493);
     phStoryLists(b, it);
+    phTickLists(b, it);
     free(it); free(t); free(det);
     return !b->bad;
 }
-typedef struct { unsigned long *mt, *wt; } PhApplyCtx;
+typedef struct { unsigned long *mt, *wt; int ticks; } PhApplyCtx;
 static void phoneApplyItem(const char *list, unsigned long key, unsigned value, unsigned long time, void *ctx) {
     PhApplyCtx *c = (PhApplyCtx *)ctx;
     if (!strcmp(list, "dexmark") && key >= 1 && key <= 493) { dxMark[key] = (u8)(value & 3); c->mt[key] = time; }
+    else if (!strcmp(list, "today") || !strcmp(list, "week")) {
+        PhTickAns a = { key, time, (int)(value & 1), 0 };
+        if (list[0] == 't') phTodayRows(phTodayAns, &a); else phWeekRows(phWeekAns, &a);
+        c->ticks |= a.hit;
+    }
     else if (!strcmp(list, "walker")) {
         for (int ci = 0; ci != NUM_COURSES; ci++)
             for (int i = 0; i != courses[ci].nPokemon && i != MAX_POKE; i++)
@@ -18070,7 +18275,9 @@ static void phoneApplyItem(const char *list, unsigned long key, unsigned value, 
 }
 static int phoneApplySync(const unsigned char *p, unsigned long n) {
     dxMarksLoad();
+    toolLoad(); tdLoad(); twLoad();
     PhApplyCtx c;
+    c.ticks = 0;
     c.mt = (unsigned long *)calloc(494, sizeof *c.mt);
     c.wt = (unsigned long *)calloc(PH_NWALK, sizeof *c.wt);
     int r = -1;
@@ -18084,6 +18291,7 @@ static int phoneApplySync(const unsigned char *p, unsigned long n) {
             statusMsg = keep;                           /* (saveGame says "Saved") */
             phTimesSave(MARK_TIME, c.mt + 1, 493);      /* ... so the merged times are written after them */
             phTimesSave(WALKER_TIME, c.wt, PH_NWALK);
+            if (c.ticks) { tdSave(); twSave(); phKTSave(); }
             rebuildVis();
         }
     }
