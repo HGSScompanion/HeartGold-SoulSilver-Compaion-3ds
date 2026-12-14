@@ -15961,7 +15961,10 @@ static void tmMove(int d) {
     if (tmSel >= tmTop + TOOL_LINES) tmTop = tmSel - TOOL_LINES + 1;
     if (tmTop < 0) tmTop = 0;
 }
-static int tmRenewable(int k) { const char *sep = strchr(gl[k].t, '\1'); return sep && sep[1] == 'R'; }
+/* 0 = not renewable, 1 = renewable, 2 = only the Pokewalker gives more copies */
+static int tmKind(int k) { const char *sep = strchr(gl[k].t, '\1'); return !sep ? 0 : sep[1] == 'R' ? 1 : sep[1] == 'P' ? 2 : 0; }
+static const char *tmKindName(int kd) { return kd == 1 ? "Renewable" : kd == 2 ? "Pokewalker" : "Not renewable"; }
+static u32 tmKindCol(int kd) { return kd == 1 ? cGC : kd == 2 ? cCyan : cGold; }
 static void tmName(int k, char *o, size_t n) {
     const char *sep = strchr(gl[k].t, '\1');
     size_t l = sep ? (size_t)(sep - gl[k].t) : strlen(gl[k].t);
@@ -15977,8 +15980,8 @@ static void tmDrawList(void) {
         tmName(tmIdx[i], nm, sizeof nm);
         if (i == tmSel) C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 14, cSel);
         TF(8, y, 0.36f, 250, i == tmSel ? cText : cDim, "%s", nm);
-        int rn = tmRenewable(tmIdx[i]);
-        TRF(392, y, 0.34f, 120, rn ? cGC : cGold, "%s", rn ? "Renewable" : "Not renewable");
+        int kd = tmKind(tmIdx[i]);
+        TRF(392, y, 0.34f, 120, tmKindCol(kd), "%s", tmKindName(kd));
     }
     if (nTm > TOOL_LINES) {
         float h = TOOL_LINES * TOOL_PITCH * (float)TOOL_LINES / (float)nTm, y0 = 28.0f + TOOL_LINES * TOOL_PITCH * (float)tmTop / (float)nTm;
@@ -15990,23 +15993,29 @@ static void tmDrawDetail(void) {
     int k = tmIdx[tmSel];
     char nm[48];
     tmName(k, nm, sizeof nm);
-    int rn = tmRenewable(k);
+    int kd = tmKind(k);
     TF(8, 30, 0.46f, 304, cGold, "%s", nm);
-    TF(8, 48, 0.38f, 304, rn ? cGC : cDim, "%s", rn ? "Renewable: you can get more copies later." : "Not renewable: only the copies listed here exist.");
+    TF(8, 48, 0.38f, 304, kd == 1 ? cGC : kd == 2 ? cCyan : cDim, "%s", kd == 1 ? "Renewable: you can get more copies later." : kd == 2 ? "Pokewalker only: more copies need the Pokewalker." : "Not renewable: only the copies listed here exist.");
     float y = 66.0f;
     for (int i = k + 1; i < nGl && gl[i].st != 1 && y < 205.0f; i++) {
         const char *t = gl[i].t;
         float x = 8;
+        const char *tg = strchr(t, '\1');                       /* 'text\1O': a one time award, \1R: renewable, \1P: renewable through the Pokewalker */
         if (gl[i].flag) { int d = gFlagSet(gl[i].flag); TF(8, y, 0.34f, 24, d ? cGC : cDim, "%s", d ? "[x]" : "[ ]"); x = 30; }
-        size_t len = strlen(t), pos = 0;
+        size_t len = tg ? (size_t)(tg - t) : strlen(t), pos = 0;
         int per = gl[i].flag ? 46 : 52;
+        if (tg) {
+            int one = tg[1] == 'O';
+            TRF(312, y + 1, 0.32f, 62, one ? cGold : tg[1] == 'P' ? cCyan : cGC, "%s", one ? "One time" : "Renewable");
+            per -= 10;
+        }
         while (pos < len && y < 205.0f) {
             size_t n = len - pos < (size_t)per ? len - pos : (size_t)per;
             if (pos + n < len) { size_t q = n; while (q > (size_t)per / 2 && t[pos + q] != ' ') q--; if (t[pos + q] == ' ') n = q + 1; }
             char buf[64];
             if (n > sizeof buf - 1) n = sizeof buf - 1;
             memcpy(buf, t + pos, n); buf[n] = 0;
-            TF(x, y, 0.36f, 312 - x, gl[i].st == 2 ? cDim : cText, "%s%s", pos ? "  " : "", buf);
+            TF(x, y, 0.36f, 312 - x - (tg ? 58 : 0), gl[i].st == 2 ? cDim : cText, "%s%s", pos ? "  " : "", buf);
             y += 15.0f; pos += n;
         }
     }
