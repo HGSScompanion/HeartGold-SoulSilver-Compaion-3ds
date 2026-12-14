@@ -1,3 +1,8 @@
+Version 2.13.0
+- New on the HOME menu: Professor Oak's Challenge. Play through the game and register every Pokemon you can get under rules you choose (or, with Living dex, own every one). Pick a checkpoint (each of the 16 gyms, the Elite Four, Red, and after the story) to see which Pokemon you need before that battle, which ones your save is still missing, the best place for each and other ways to get it.
+- Rules and toggles: Pokewalker (and each event course), Living dex, All variants (both genders and every Unown letter), trade evolutions, other starters and gifts, version exclusives and clock changes. Starters and other pick-one gifts count as one: choose one.
+- Sync with phone: the phone can ask for the challenge data (oak.bin) and shares the options and variant ticks both ways. Needs a newer phone app; older ones ignore it.
+
 Version 2.12.0
 - Sync with phone: the phone can now ask for the map data of every place (places.bin): trainers with their teams, item balls, hidden items, buildings, and the doors, shops, people and signs of the world pictures. Needs a newer phone app; older ones ignore it.
 

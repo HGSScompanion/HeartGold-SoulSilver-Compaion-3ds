@@ -14,6 +14,13 @@
 #include <3ds/services/pxidev.h>
 #include <3ds/services/mcuhwc.h>
 #include "phonesend.h"
+/* ----- Professor Oak's Challenge (oak.h, oakdata.h) ----- */
+#define HAVE_OAK 1
+#define PH_OAKL 2                                      /* sync lists it adds: "oak" and "oak.tick" */
+static int oakOpen = 0;
+static void drawOakTop(void), drawOakBottom(void), oakInput(u32 down, u32 rep), oakOpenScreen(void);
+static void phGenOak(PhBuf *o), phOakLists(PhBuf *b), phOakApplyEnd(void);
+static void phOakApply(const char *list, unsigned long key, unsigned value, unsigned long time);
 #include "fieldnote.h"
 #include "abnote.h"
 #include "pokemon_t3x.h"
@@ -2692,6 +2699,7 @@ static void drawBottom(void) {
     if (mapOpen) { drawMapBottom(); return; }
     if (toolOpen) { drawToolBottom(); return; }
     if (musOpen) { drawMusBottom(); return; }
+    if (oakOpen) { drawOakBottom(); return; }
     if (infoOpen) { drawInfoBottom(); return; }
     if (dxOpen) { drawDexBottom(); return; }
     if (filtOpen) { drawBottomFilt(); return; }
@@ -18253,8 +18261,32 @@ static void dexInput(u32 down, u32 rep) {
     }
 }
 
+#include "oak.h"
+/* what the app gives Professor Oak's Challenge: names, the Pokedex flags, the save's boxes and party, the game version */
+static const char *oakHookName(int sp) { const char *n = dexNameOf(sp); return n ? n : "?"; }
+static int oakHookCaught(int sp) { return dxCaught(sp); }
+static int oakHookTid(void) { return svGen ? (int)rd16(svGen + 0x74) : -1; }
+static int oakHookVerGet(void) { return dxMyVer >= 1 && dxMyVer <= 2 ? dxMyVer - 1 : -1; }
+static void oakHookVerSet(int i) { dxMyVer = i + 1; dxMarksSave(); }
+static void oakNote(OakScan *sc, const Mon *m) {
+    if (m->egg || m->species < 1 || m->species > 493) return;
+    int sp = m->species;
+    if (sc->own[sp] < 250) sc->own[sp]++;
+    if (m->gender < 2) sc->gen[sp] |= (unsigned char)(1 << m->gender);
+    if (sp == 201) {                                   /* Unown: the letter comes from the personality value */
+        unsigned long p = m->pid;
+        sc->frm[sp] |= 1ul << ((((p & 0x3000000ul) >> 18) | ((p & 0x30000ul) >> 12) | ((p & 0x300ul) >> 6) | (p & 3ul)) % 28);
+    }
+}
+static void oakHookScan(OakScan *sc) {
+    if (!svGen) return;
+    int n = svGen[0x94]; if (n > 6) n = 6;
+    for (int i = 0; i != n; i++) { Mon m; if (pk4Decode(svGen + 0x98 + 236 * i, 1, &m)) oakNote(sc, &m); }
+    if (svBoxOk && svSto) for (int b = 0; b != 18; b++) for (int sl = 0; sl != 30; sl++) { Mon m; if (pk4Decode(svSto + b * 0x1000 + sl * 136, 0, &m)) oakNote(sc, &m); }
+}
+
 /* ---------- HOME hub (START) ---------- */
-#define HOME_ROWS 10
+#define HOME_ROWS 11
 #define HOME_Y0 26
 #define HOME_PITCH 34
 #define HOME_VIS 6
@@ -18264,9 +18296,9 @@ static void homeFollow(void) {
     if (homeRow >= homeScr + HOME_VIS) homeScr = homeRow - HOME_VIS + 1;
     if (homeScr < 0) homeScr = 0;
 }
-static const char *const homeName[HOME_ROWS] = { "Pokedex", "Move Dex", "Ability Dex", "Encounter map", "Daily and weekly events", "Music explorer", "Game save tools", "Companion tools", "Settings and backup", "Exit app" };
+static const char *const homeName[HOME_ROWS] = { "Pokedex", "Move Dex", "Ability Dex", "Encounter map", "Daily and weekly events", "Music explorer", "Game save tools", "Companion tools", "Settings and backup", "Professor Oak's Challenge", "Exit app" };
 static const char *const homeSub[HOME_ROWS] = { "every Pokemon: stats, moves, evolutions, where to find them", "every move: type, power, who learns it", "every ability and who has it", "Town Map with wild Pokemon", "what is on today and this week (tick them off)",
-    "the game's own songs and jingles", "save info, Pokewalker, Hall of Fame, filters", "contests, Safari Zone, breeding, items, moves", "sound, import, export and backup", "close the app" };
+    "the game's own songs and jingles", "save info, Pokewalker, Hall of Fame, filters", "contests, Safari Zone, breeding, items, moves", "sound, import, export and backup", "track a self-imposed Pokemon challenge", "close the app" };
 
 static void drawHomeTop(void) {
     C2D_TargetClear(topT, cBg);
@@ -18545,6 +18577,18 @@ static void phWeekAns(unsigned long key, unsigned k, int flag, const char *tx, v
 #ifndef PH_NOTE
 #define PH_NOTE 8       /* a line of text in a list, not a tick */
 #endif
+#ifdef HAVE_OAK          /* Professor Oak's Challenge (oak.h): the data file 12, the lists "oak" and "oak.tick", and applying the phone's answer */
+#define PH_OAK_DATA(id) if ((id) == 12) { PhBuf ob = { 0 }; phGenOak(&ob); if (ob.bad || !ob.n) { phBufFree(&ob); return 0; } *p = ob.b; *n = ob.n; *own = 1; return 1; }
+#define PH_OAK_LISTS(b) phOakLists(b)
+#define PH_OAK_APPLY(list, key, value, time) phOakApply((list), (key), (value), (time))
+#define PH_OAK_END() phOakApplyEnd()
+#else
+#define PH_OAKL 0
+#define PH_OAK_DATA(id)
+#define PH_OAK_LISTS(b) ((void)0)
+#define PH_OAK_APPLY(list, key, value, time) ((void)0)
+#define PH_OAK_END() ((void)0)
+#endif
 #define PH_NDATA 14
 static const char *const phDataName[PH_NDATA + 1] = { "", "pokedex.bin", "dexflv.bin", "guide.bin", "dexobt.bin",
     "walker.bin", "mapenc.bin", "dexspr.bin", "cries.bin", "townmap.t3x", "npc.bin", "trteams.bin",
@@ -18672,6 +18716,7 @@ static void phGenPlaces(PhBuf *o) {
 /* the bytes of data file id (made now for 5, 6 and 9); *own: the caller frees *p */
 static int phDataGet(int id, unsigned char **p, unsigned long *n, int *own) {
     *p = NULL; *n = 0; *own = 0;
+    PH_OAK_DATA(id)
     if (id == 9) { *p = (unsigned char *)townmap_t3x; *n = (unsigned long)townmap_t3x_size; return 1; }
     if (id == 5 || id == 6 || id == 13 || id == 14) {
         PhBuf b = { 0 };
@@ -18872,7 +18917,7 @@ static int phoneBuildSync(PhBuf *b) {
     unsigned long *t = (unsigned long *)calloc(PH_NWALK > 494 ? PH_NWALK : 494, sizeof *t);
     char (*det)[40] = (char (*)[40])calloc(PH_NWALK, 40);
     if (!it || !t || !det) { free(it); free(t); free(det); return 0; }
-    phSyncBegin(b, 12);
+    phSyncBegin(b, 12 + PH_OAKL);
     phTimesLoad(WALKER_TIME, t, PH_NWALK);
     int k = 0;
     for (int ci = 0; ci != NUM_COURSES; ci++) {
@@ -18889,6 +18934,7 @@ static int phoneBuildSync(PhBuf *b) {
     phSyncList(b, "dexmark", "Pokedex marks", it, 493);
     phStoryLists(b, it);
     phTickLists(b, it);
+    PH_OAK_LISTS(b);
     phDataList(b, it);
     phPlannerLists(b, it);
     phNextActions(b, it);
@@ -18898,6 +18944,7 @@ static int phoneBuildSync(PhBuf *b) {
 typedef struct { unsigned long *mt, *wt, *ut, *st, *pt; int ticks, plan; unsigned char pl[PH_NPLAN]; } PhApplyCtx;
 static void phoneApplyItem(const char *list, unsigned long key, unsigned value, unsigned long time, void *ctx) {
     PhApplyCtx *c = (PhApplyCtx *)ctx;
+    PH_OAK_APPLY(list, key, value, time);
     if (!strcmp(list, "dexmark") && key >= 1 && key <= 493) { dxMark[key] = (u8)(value & 3); c->mt[key] = time; }
     else if (!strcmp(list, "need")) {
         if (key == 1 && value == 1) phWantPair = 1;
@@ -18972,6 +19019,7 @@ static int phoneApplySync(const unsigned char *p, unsigned long n) {
         }
     }
     free(c.mt); free(c.wt); free(c.ut); free(c.st); free(c.pt);
+    PH_OAK_END();
     return r;
 }
 
@@ -19034,6 +19082,7 @@ static void homeAct(int r) {
     case 6: homeOpen = 0; infoOpen = 1; infoSec = 6; infoMenu = 1; infoMenuRow = 0; storyDet = 0; infoDetail = 0; infoWp = 0; infoCur = infoScr = 0; infoBuild(); break;
     case 7: homeOpen = 0; toolOpenScreen(0); break;
     case 8: homeOpen = 0; menuOpen = 1; menuRow = 0; menuHome = 1; break;
+    case 9: homeOpen = 0; oakOpenScreen(); break;
     default: quitReq = 1; break;
     }
 }
@@ -19180,10 +19229,10 @@ int main(void) {
 
         if (down & KEY_START) {                 /* START opens / closes the HOME hub */
             if (homeOpen) { }
-            else if (mapOpen || infoOpen || dxOpen || filtOpen || menuOpen || logOpen || musOpen || toolOpen) {
+            else if (mapOpen || infoOpen || dxOpen || filtOpen || menuOpen || logOpen || musOpen || toolOpen || oakOpen) {
                 if (musOpen) musCloseScreen();
                 toolOpen = 0; evRet = evDet = storyDet = 0; dxOpen = 0; dxFromSave = 0; dxSave = 0; dxAux = 0; dxSP = 0; dxHomeRet = 0; infoMenu = 0; extRet = pwRet = toolRet = 0;
-                mapOpen = infoOpen = filtOpen = menuOpen = logOpen = 0; menuHome = 0; homeOpen = 1;
+                mapOpen = infoOpen = filtOpen = menuOpen = logOpen = oakOpen = 0; menuHome = 0; homeOpen = 1;
             } else { pwRet = 0; homeOpen = 1; homeRow = 0; }
         }
         if (quitReq) break;
@@ -19198,6 +19247,7 @@ int main(void) {
         if (homeOpen) { homeInput(down, rep); goto synced; }
         if (mapOpen) { mapInput(down, rep); goto synced; }
         if (toolOpen) { toolInput(down, rep); goto synced; }
+        if (oakOpen) { oakInput(down, rep); goto synced; }
         if (musOpen) { if (musOk && !mThr) musService(); if (musOk && musAuto && musEnded && musCur >= 0 && !(mPl->cPos < mPl->cN)) musAdvance(); musInput(down, rep); goto synced; }
         if (infoOpen) { infoInput(down, rep); goto synced; }
         if (dxOpen) { dexInput(down, rep); goto synced; }
@@ -19443,6 +19493,7 @@ synced:
         else if (mapOpen) drawMapTop();
         else if (toolOpen) drawToolTop();
         else if (musOpen) drawMusTop();
+        else if (oakOpen) drawOakTop();
         else if (infoOpen) drawInfoTop();
         else if (dxOpen) drawDexTop();
         else if (menuOpen) drawMenuTop();
