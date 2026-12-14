@@ -1,3 +1,7 @@
+Version 2.0.14
+- Move Dex and Ability Dex are on the HOME menu; the static move-type and ability pages are removed from Companion tools.
+- Companion tools opens a menu of categories first, then the pages of the category. B goes back a level.
+
 Version 2.0.13
 - TM availability is now part of TMs and HMs. The top screen lists every TM and HM with Renewable or Not renewable beside the name. The bottom screen shows every place you can get the selected one: shops, Game Corner prizes, item balls, hidden items, gifts and rewards, BP and Pokewalker courses.
 

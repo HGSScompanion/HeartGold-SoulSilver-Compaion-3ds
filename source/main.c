@@ -5502,6 +5502,7 @@ static unsigned char *gBin;
 static int toolSel, toolScr, toolRead;
 static int toolRet = 0;   /* the Companion tools were opened from the Story section */
 static void toolOpenScreen(int mode);
+static void toolGoPage(int pg);
 static int toolLoad(void);
 static void toolItems(void);
 static void toolBuild(void);
@@ -5527,7 +5528,7 @@ static void storyOpenGuide(int walk) {
         int ch = svGen ? storyChapter() : 1;
         pg = gFind(nm[ch]);
     } else pg = gFind("Recommended next actions");
-    if (pg >= 0) { toolSel = pg; toolRead = 1; toolScr = 0; toolBuild(); }
+    if (pg >= 0) toolGoPage(pg);
 }
 static void infoInput(u32 down, u32 rep) {
     if (infoWp) { if (down & (KEY_A | KEY_B)) infoWp = 0; return; }
@@ -15894,12 +15895,14 @@ static void toolBuild(void) {
 /* items of the page list: group headers and pages (hidden "~" pages are skipped) */
 typedef struct { int page, grp; } GItem;
 static GItem gItems[GMAXP + 16];
+static int toolCat = -1, toolCatSel = 0;   /* Companion tools: -1 = the category menu, else the group shown */
 static int nGItems = 0, toolMode = 0;   /* toolMode 1: only the daily and weekly events group (HOME menu), 0: every other group (Companion tools) */
 static void toolItems(void) {
     nGItems = 0;
     for (int g = 0; g != gNg; g++) {
         if ((toolMode == 1) != (g == 0)) continue;
-        int any = 0;
+        if (toolMode == 0 && toolCat >= 0 && g != toolCat) continue;
+        int any = toolMode == 0 && toolCat >= 0;
         for (int i = 0; i != gNp; i++) {
             if (gp[i].grp != g || gp[i].name[0] == '~') continue;
             if (!any) { gItems[nGItems].page = -1; gItems[nGItems++].grp = g; any = 1; }
@@ -15907,14 +15910,16 @@ static void toolItems(void) {
         }
     }
 }
+static void toolGoPage(int pg) { toolCat = gp[pg].grp; toolItems(); toolSel = pg; toolRead = 1; toolScr = 0; toolBuild(); }
 static void toolOpenScreen(int mode) {
     toolMode = mode;
+    if (mode == 0) toolCat = -1;
     toolOpen = 1; toolRead = 0; toolScr = 0;
     if (!toolLoad()) { statusMsg = gErr; return; }
     toolItems();
     int ok = 0;
     for (int i = 0; i != nGItems; i++) if (gItems[i].page == toolSel) ok = 1;
-    if (!ok) toolSel = nGItems > 1 ? gItems[1].page : 0;
+    if (!ok) { toolSel = 0; for (int i = 0; i != nGItems; i++) if (gItems[i].page >= 0) { toolSel = gItems[i].page; break; } }
     toolBuild();
 }
 static void toolCloseScreen(void) { toolOpen = 0; toolRead = 0; }
@@ -15924,14 +15929,6 @@ static void toolMove(int dir) {
     int i = toolItemIdx();
     do { i = (i + dir + nGItems) % nGItems; } while (gItems[i].page < 0);
     toolSel = gItems[i].page; toolScr = 0; toolBuild();
-}
-static void toolGroup(int dir) {
-    if (!nGItems) return;
-    int g = gItems[toolItemIdx()].grp;
-    for (int k = 0; k != gNg; k++) {
-        g = (g + dir + gNg) % gNg;
-        for (int i = 0; i != nGItems; i++) if (gItems[i].grp == g && gItems[i].page >= 0) { toolSel = gItems[i].page; toolScr = 0; toolBuild(); return; }
-    }
 }
 #define TOOL_LINES 17
 static u32 gStyleCol(int st) {
@@ -16017,11 +16014,40 @@ static const char *tmTitle(void) {
     if (toolRead && gBin && gp[toolSel].dyn == 6 && nTm) { static char b[48]; tmName(tmIdx[tmSel], b, sizeof b); return b; }
     return toolMode == 1 ? "DAILY AND WEEKLY EVENTS" : "TOOLS";
 }
+/* ---- Companion tools: a menu of categories, then the pages of the category ---- */
+static int toolCatList[16], nToolCat = 0;
+static void toolCatBuild(void) {
+    nToolCat = 0;
+    for (int g = 1; g < gNg && nToolCat < 16; g++) {
+        int n = 0;
+        for (int i = 0; i != gNp; i++) if (gp[i].grp == g && gp[i].name[0] != '~') n++;
+        if (n) toolCatList[nToolCat++] = g;
+    }
+    if (toolCatSel >= nToolCat) toolCatSel = 0;
+}
+static int toolCatCount(int g) { int n = 0; for (int i = 0; i != gNp; i++) if (gp[i].grp == g && gp[i].name[0] != '~') n++; return n; }
+static void toolCatOpen(int k) {
+    if (k < 0 || k >= nToolCat) return;
+    toolCatSel = k; toolCat = toolCatList[k]; toolItems();
+    toolSel = 0; for (int i = 0; i != nGItems; i++) if (gItems[i].page >= 0) { toolSel = gItems[i].page; break; }
+    toolRead = 0; toolScr = 0; toolBuild();
+}
 static void drawToolTop(void) {
     C2D_TargetClear(topT, cBg);
     C2D_SceneBegin(topT); curScrW = 400;
     headerBar(25);
     if (!gBin) { T(8, 1, 0.7f, cText, "TOOLS"); TC(200, 110, 0.42f, cDim, "%s", statusMsg[0] ? statusMsg : gErr); return; }
+    if (toolMode == 0 && toolCat < 0) {
+        toolCatBuild();
+        TF(8, 1, 0.7f, 380, cText, "COMPANION TOOLS");
+        if (nToolCat) {
+            int g = toolCatList[toolCatSel], r = 0;
+            C2D_DrawRectSolid(0, 27, Z_ROW, 396, 14, cDark);
+            TF(8, 28, 0.4f, 380, cGold, "%s", gGroupName(g));
+            for (int i = 0; i != gNp && r < 16; i++) if (gp[i].grp == g && gp[i].name[0] != '~') { TF(14, 46.0f + (float)r * 11.8f, 0.36f, 370, cText, "%s", gp[i].name); r++; }
+        }
+        return;
+    }
     if (evDet) { drawEvDetail(); return; }
     TF(8, 1, 0.7f, 380, cText, "%s", gp[toolSel].name);
     if (gp[toolSel].dyn == 6) { tmDrawList(); return; }
@@ -16093,6 +16119,17 @@ static void drawToolBottom(void) {
         TF(8, 130, 0.4f, 304, cDim, "B: back to the list");
         return;
     }
+    if (toolMode == 0 && toolCat < 0) {
+        toolCatBuild();
+        for (int k = 0; k != nToolCat && k != 10; k++) {
+            float y = 27.0f + (float)k * 18.5f;
+            C2D_DrawRectSolid(2, y, Z_ROW, 316, 17, k == toolCatSel ? cCursor : ((k & 1) ? cRow : cPanel));
+            TF(12, y + 2, 0.4f, 240, k == toolCatSel ? cText : cDim, "%s", gGroupName(toolCatList[k]));
+            TRF(308, y + 2, 0.36f, 60, cDim, "%d", toolCatCount(toolCatList[k]));
+        }
+        TF(4, 214, 0.32f, 312, cDim, "up/down: pick a category   A: open   B: back");
+        return;
+    }
     if (toolRead && gp[toolSel].dyn == 6) { tmDrawDetail(); return; }
     int cur = toolItemIdx(), rows = 10;
     if (cur < toolListScr) toolListScr = cur;
@@ -16109,7 +16146,7 @@ static void drawToolBottom(void) {
             TF(16, y + 2, 0.4f, 296, k == cur ? cText : cDim, "%s", gp[gItems[k].page].name);
         }
     }
-    TF(4, 214, 0.32f, 312, cDim, toolRead ? (gTickPg ? "up/down: choose  A: details  Y: tick  X: map  L/R: heading  B: back" : gp[toolSel].dyn == 6 ? "up/down: choose a TM or HM   left/right: jump 10   B: back" : gp[toolSel].dyn == 4 ? "left/right: Pokemon  Y: dex/A-Z order  X: next letter" : "up/down: scroll   left/right: page   X/Y: next/prev heading") : "up/down: page   A: read   </>: group   B: back");
+    TF(4, 214, 0.32f, 312, cDim, toolRead ? (gTickPg ? "up/down: choose  A: details  Y: tick  X: map  L/R: heading  B: back" : gp[toolSel].dyn == 6 ? "up/down: choose a TM or HM   left/right: jump 10   B: back" : gp[toolSel].dyn == 4 ? "left/right: Pokemon  Y: dex/A-Z order  X: next letter" : "up/down: scroll   left/right: page   X/Y: next/prev heading") : "up/down: page   A: read   B: categories");
     TF(4, 226, 0.32f, 312, cDim, "Circle Pad also scrolls the text");
 }
 static void toolHeading(int dir) {
@@ -16236,8 +16273,17 @@ static void toolInput(u32 down, u32 rep) {
         if (down & KEY_X) evShowMap();
         return;
     }
+    if (toolMode == 0 && toolCat < 0) {
+        toolCatBuild();
+        if (rep & KEY_DOWN) toolCatSel = nToolCat ? (toolCatSel + 1) % nToolCat : 0;
+        if (rep & KEY_UP) toolCatSel = nToolCat ? (toolCatSel + nToolCat - 1) % nToolCat : 0;
+        if (down & KEY_A) toolCatOpen(toolCatSel);
+        if (down & KEY_TOUCH) { touchPosition t; hidTouchRead(&t); if (t.py >= 27 && t.py < 27 + 10 * 18.5f) toolCatOpen((int)((t.py - 27) / 18.5f)); }
+        if (down & KEY_B) { toolCloseScreen(); homeOpen = 1; }
+        return;
+    }
     int maxScr = nGl > TOOL_LINES ? nGl - TOOL_LINES : 0;
-    if (down & KEY_B) { if (toolRead) toolRead = 0; else if (toolRet) { toolRet = 0; toolCloseScreen(); infoOpen = 1; infoMenu = 0; infoSec = 6; infoBuild(); } else { toolCloseScreen(); homeOpen = 1; } return; }
+    if (down & KEY_B) { if (toolRead) toolRead = 0; else if (toolMode == 0 && toolCat >= 0 && !toolRet) { toolCat = -1; toolItems(); } else if (toolRet) { toolRet = 0; toolCloseScreen(); infoOpen = 1; infoMenu = 0; infoSec = 6; infoBuild(); } else { toolCloseScreen(); homeOpen = 1; } return; }
     if (toolRead && gTickPg) {
         if (toolCur < 0 || toolCur >= nGl || !gl[toolCur].ck) { toolCur = -1; for (int i = toolScr; i != nGl; i++) if (gl[i].ck) { toolCur = i; break; } }
         int dir = (rep & KEY_DOWN) ? 1 : (rep & KEY_UP) ? -1 : 0;
@@ -16280,8 +16326,6 @@ static void toolInput(u32 down, u32 rep) {
         if (rep & KEY_DOWN) toolMove(1);
         if (rep & KEY_UP) toolMove(-1);
         if (down & KEY_A) toolRead = 1;
-        if (down & KEY_L) toolGroup(-1);
-        if (down & KEY_R) toolGroup(1);
     }
     if (!(toolRead && gp[toolSel].dyn == 4)) {
         if (rep & KEY_RIGHT) toolScr += TOOL_LINES - 1;
@@ -16442,6 +16486,7 @@ static int dxVersion(int sp) {
     }
     return dxVerC[sp];
 }
+static int dxHomeRet = 0;
 static int dxAct = 0, dxActId = 0, dxAux = 0, dxAuxId = 0, dxCur = 0, dxFilt = 0, dxMvType = -1, dxSave = 0;
 static void dxCurFix(void);
 static int dxCaught(int sp), dxSeen(int sp);
@@ -17488,7 +17533,7 @@ static void dxOpenAt(int sp) {
     dxBuild();
 }
 static void dxOpenScreen(void) {
-    dxFromSave = 0; dxSave = 0;
+    dxFromSave = 0; dxSave = 0; dxHomeRet = 0;
     dxOpenCommon();
     if (!dxLoad()) return;
     if (!dxObt) { dxObtLoad(); dxEffort(); }
@@ -17723,7 +17768,7 @@ static void dexInput(u32 down, u32 rep) {
     if (dxAux) {
         dxRowsMove(rep);
         if (down & KEY_A) { dxRowAct(); return; }
-        if (down & KEY_B) { if (dxSP) dxPop(); else dxAux = 0; return; }
+        if (down & KEY_B) { if (dxSP) dxPop(); else if (dxHomeRet) { dxHomeRet = 0; dxAux = 0; dxLeave(); } else dxAux = 0; return; }
         if (dxAux == 1 && (down & KEY_Y)) { dxMvType = dxMvType >= 17 ? -1 : dxMvType + 1; dxCur = 0; dxPgScr = 0; dxBuildAux(); return; }
         if ((dxAux == 1 || dxAux == 3) && (down & KEY_SELECT)) {
             char q[32];
@@ -17780,7 +17825,7 @@ static void dexInput(u32 down, u32 rep) {
 }
 
 /* ---------- HOME hub (START) ---------- */
-#define HOME_ROWS 8
+#define HOME_ROWS 10
 #define HOME_Y0 26
 #define HOME_PITCH 34
 #define HOME_VIS 6
@@ -17790,8 +17835,8 @@ static void homeFollow(void) {
     if (homeRow >= homeScr + HOME_VIS) homeScr = homeRow - HOME_VIS + 1;
     if (homeScr < 0) homeScr = 0;
 }
-static const char *const homeName[HOME_ROWS] = { "Pokedex", "Encounter map", "Daily and weekly events", "Music explorer", "Game save tools", "Companion tools", "Settings and backup", "Exit app" };
-static const char *const homeSub[HOME_ROWS] = { "every Pokemon: stats, moves, evolutions, where to find them", "Town Map with wild Pokemon", "what is on today and this week (tick them off)",
+static const char *const homeName[HOME_ROWS] = { "Pokedex", "Move Dex", "Ability Dex", "Encounter map", "Daily and weekly events", "Music explorer", "Game save tools", "Companion tools", "Settings and backup", "Exit app" };
+static const char *const homeSub[HOME_ROWS] = { "every Pokemon: stats, moves, evolutions, where to find them", "every move: type, power, who learns it", "every ability and who has it", "Town Map with wild Pokemon", "what is on today and this week (tick them off)",
     "the game's own songs and jingles", "save info, Pokewalker, Hall of Fame, filters", "contests, Safari Zone, breeding, items, moves", "sound, import, export and backup", "close the app" };
 
 static void drawHomeTop(void) {
@@ -17870,12 +17915,14 @@ static void drawHomeBottom(void) {
 static void homeAct(int r) {
     switch (r) {
     case 0: homeOpen = 0; dxOpenScreen(); break;
-    case 1: homeOpen = 0; mapOpen = 1; mapBuild(); break;
-    case 2: homeOpen = 0; toolOpenScreen(1); break;
-    case 3: homeOpen = 0; musOpenScreen(); break;
-    case 4: homeOpen = 0; infoOpen = 1; infoSec = 6; infoMenu = 1; infoMenuRow = 0; storyDet = 0; infoDetail = 0; infoWp = 0; infoCur = infoScr = 0; infoBuild(); break;
-    case 5: homeOpen = 0; toolOpenScreen(0); break;
-    case 6: homeOpen = 0; menuOpen = 1; menuRow = 0; menuHome = 1; break;
+    case 1: homeOpen = 0; dxOpenScreen(); if (dxBin) { dxHomeRet = 1; dxAux = 1; dxAuxId = 0; dxCur = 0; dxPgScr = 0; dxBuildAux(); } break;
+    case 2: homeOpen = 0; dxOpenScreen(); if (dxBin) { dxHomeRet = 1; dxAux = 3; dxAuxId = 0; dxCur = 0; dxPgScr = 0; dxBuildAux(); } break;
+    case 3: homeOpen = 0; mapOpen = 1; mapBuild(); break;
+    case 4: homeOpen = 0; toolOpenScreen(1); break;
+    case 5: homeOpen = 0; musOpenScreen(); break;
+    case 6: homeOpen = 0; infoOpen = 1; infoSec = 6; infoMenu = 1; infoMenuRow = 0; storyDet = 0; infoDetail = 0; infoWp = 0; infoCur = infoScr = 0; infoBuild(); break;
+    case 7: homeOpen = 0; toolOpenScreen(0); break;
+    case 8: homeOpen = 0; menuOpen = 1; menuRow = 0; menuHome = 1; break;
     default: quitReq = 1; break;
     }
 }
@@ -18023,7 +18070,7 @@ int main(void) {
             if (homeOpen) { }
             else if (mapOpen || infoOpen || dxOpen || filtOpen || menuOpen || logOpen || musOpen || toolOpen) {
                 if (musOpen) musCloseScreen();
-                toolOpen = 0; evRet = evDet = storyDet = 0; dxOpen = 0; dxFromSave = 0; dxSave = 0; dxAux = 0; dxSP = 0; infoMenu = 0; extRet = pwRet = toolRet = 0;
+                toolOpen = 0; evRet = evDet = storyDet = 0; dxOpen = 0; dxFromSave = 0; dxSave = 0; dxAux = 0; dxSP = 0; dxHomeRet = 0; infoMenu = 0; extRet = pwRet = toolRet = 0;
                 mapOpen = infoOpen = filtOpen = menuOpen = logOpen = 0; menuHome = 0; homeOpen = 1;
             } else { pwRet = 0; homeOpen = 1; homeRow = 0; }
         }
