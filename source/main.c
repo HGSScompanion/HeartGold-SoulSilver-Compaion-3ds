@@ -5568,6 +5568,8 @@ static void infoInput(u32 down, u32 rep) {
         if (down & KEY_B) { infoOpen = 0; homeOpen = 1; }
         return;
     }
+    if ((rep & KEY_DOWN) && nIr > 1 && infoCur >= nIr - 1) infoCur = -1;      /* one step past either end wraps around */
+    if ((rep & KEY_UP) && nIr > 1 && infoCur <= 0) infoCur = nIr;
     if (rep & KEY_DOWN) infoCur++;
     if (rep & KEY_UP)   infoCur--;
     if (infoSec == 3 && boxSearch) {
@@ -14780,6 +14782,7 @@ static void mapInput(u32 down, u32 rep) {
         if (d) {
             int c = mapCur;
             do c += d; while (c >= 0 && c < nMr && mr[c].hdr);
+            if (c < 0 || c >= nMr) { c = d > 0 ? 0 : nMr - 1; while (c >= 0 && c < nMr && mr[c].hdr) c += d; }     /* past either end: wrap around */
             if (c >= 0 && c < nMr) mapCur = c;
             int pgn = mapPage();
             if (mapCur < mapScr) mapScr = mapCur;
@@ -17885,6 +17888,8 @@ static void dexInput(u32 down, u32 rep) {
         if (!dxLN) return;
         int prev = dxSel, pos = dxIdx(dxSel);
         if (!pos) pos = 1;
+        if ((rep & KEY_DOWN) && pos >= dxLN) pos = 0;                 /* one step past either end wraps around */
+        if ((rep & KEY_UP) && pos <= 1) pos = dxLN + 1;
         if (rep & KEY_DOWN) pos++;
         if (rep & KEY_UP) pos--;
         if (rep & KEY_RIGHT) pos += 10;
@@ -18022,8 +18027,8 @@ static void homeAct(int r) {
 }
 
 static void homeInput(u32 down, u32 rep) {
-    if (rep & KEY_DOWN) homeRow = (homeRow + 1) % HOME_ROWS;
-    if (rep & KEY_UP)   homeRow = (homeRow + HOME_ROWS - 1) % HOME_ROWS;
+    if ((rep & KEY_DOWN) && homeRow < HOME_ROWS - 1) homeRow++;     /* the main menu stops at its first and last row */
+    if ((rep & KEY_UP) && homeRow > 0) homeRow--;
     if (down & KEY_A) homeAct(homeRow);
     if (down & KEY_TOUCH) {
         touchPosition t;

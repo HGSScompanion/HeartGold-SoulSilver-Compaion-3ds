@@ -2,5 +2,5 @@
    Rules: MAJOR for big redesigns, MINOR for new features, MICRO for fixes. (Limits: 63 / 63 / 15.) */
 #define APP_VER_MAJOR 2
 #define APP_VER_MINOR 1
-#define APP_VER_MICRO 11
-#define APP_VERSION   "2.1.11"
+#define APP_VER_MICRO 12
+#define APP_VERSION   "2.1.12"

@@ -1,3 +1,6 @@
+Version 2.1.12
+- The main menu now stops at the first and last row instead of wrapping around; the long lists (Pokedex, Game Save Info, map data) wrap from the last row to the first and back with a single press.
+
 Version 2.1.11
 - Send save to phone: fixed "Could not connect (error 26)". The 3DS reports a connection that is still being set up with its own code 26, which was taken as a failure; the app now asks the connection itself whether it is ready.
 
