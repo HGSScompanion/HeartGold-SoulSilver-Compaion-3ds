@@ -2494,7 +2494,7 @@ static void drawBottomCourses(void) {
             }
         }
         footer("A: open   Y: lock / unlock   X: type bonus",
-               "</>: steps   SELECT: moves/rates");
+               "left/right: steps   SELECT: moves/rates");
     } else {
         const Course *c = &courses[selected];
         int S = thresholds[thrIdx];
@@ -2561,10 +2561,10 @@ static void drawBottomSearch(int k) {
     }
     if (nVis[k] == 0) T(10, 50, 0.45f, cDim, "Nothing to show - press SELECT to show locked courses.");
     if (inDetail) {
-        if (k == KIND_POKE) footer("up/down: course   </>: steps   A: caught", "Y: wish   B: back");
-        else                footer("up/down: course   </>: steps", "Y: wish   B: back");
+        if (k == KIND_POKE) footer("up/down: course   left/right: steps   A: caught", "Y: wish   B: back");
+        else                footer("up/down: course   left/right: steps", "Y: wish   B: back");
     } else {
-        footer("A: details   Y: wish   </>: jump 10",
+        footer("A: details   Y: wish   left/right: jump 10",
                "SELECT: hide/show locked   X: sort order");
     }
 }
@@ -2600,7 +2600,7 @@ static void drawBottomPlan(void) {
         }
         TF(10, y + 17, 0.55f, 296, r == planRow ? cText : cGold, "< %s >", val);
     }
-    footer("up/down: row   </>: change   SELECT: watts step size", "Estimates only. Assumptions are on the top screen.");
+    footer("up/down: row   left/right: change   SELECT: watts step size", "Estimates only. Assumptions are on the top screen.");
 }
 
 static void drawBottomWish(void) {
@@ -2635,8 +2635,8 @@ static void drawBottomWish(void) {
         T(10, 48, 0.45f, cText, "No wishes yet.");
         T(10, 64, 0.38f, cDim, "On the ITEMS / POKEMON tab, press Y to add one.");
     }
-    if (inDetail) footer("up/down: course   </>: steps   Y: remove wish", "B: back");
-    else          footer("A: details   Y: remove   </>: jump 10", "Best course shown is an unlocked one if possible");
+    if (inDetail) footer("up/down: course   left/right: steps   Y: remove wish", "B: back");
+    else          footer("A: details   Y: remove   left/right: jump 10", "Best course shown is an unlocked one if possible");
 }
 
 static void drawBottomFilt(void) {
@@ -5482,8 +5482,8 @@ static void drawInfoBottom(void) {
         TC(160, y, 0.42f, on ? cText : cDim, "%s", infoSecName[infoOrd[i]]);
     }
     static const char *const hint[INFO_SECS] = { "up/down: scroll", "A: Pokedex page  Y: filter  left/right: page",
-                                                 "up/down: pick   A: details", "</>: box  A: details  Y: search all", "up/down: scroll   </>: page",
-                                                 "up/down: pick   A: open or details", "up/down  A: how  X: map  Y: hide done", "up/down: scroll   </>: page", "", "", "left/right: entry   up/down: scroll" };
+                                                 "up/down: pick   A: details", "left/right: box  A: details  Y: search all", "up/down: scroll   left/right: page",
+                                                 "up/down: pick   A: open or details", "up/down  A: how  X: map  Y: hide done", "up/down: scroll   left/right: page", "", "", "left/right: entry   up/down: scroll" };
     TF(6, 205, 0.36f, 308, cText, "%s", infoMenu ? "up/down: pick   A: open" : storyDet ? "A or B: back   X: show on the map" : hint[infoSec]);
     TF(6, 217, 0.36f, 308, cDim, infoMenu ? "tap or A: open     B or START: back" : "B: back to the sections     START: home");
     TF(6, 228, 0.34f, 308, cDim, "* = shiny. Data is from the last cartridge sync.");
@@ -14474,7 +14474,7 @@ static void drawMapDetailTop(void) {
     } else {
         TF(6, 216, 0.4f, 340, cDim, "Nothing to show for this filter.");
     }
-    TF(6, 229, 0.3f, 250, cDim, "%s%s  [SELECT: %s]", E->lab, n > 1 ? " (</>: floor)" : "", todLabel());
+    TF(6, 229, 0.3f, 250, cDim, "%s%s  [SELECT: %s]", E->lab, n > 1 ? " (left/right: floor)" : "", todLabel());
     TRF(394, 229, 0.3f, 150, cDim, "L/R zoom x%d  Y filter  X markers  B %s", z == 1 ? 2 : 1, wTeamOn ? "map" : (wBackVar >= 0 ? "back out" : "close"));
     txZ = Z_FG;
 }
@@ -15309,7 +15309,7 @@ static void drawMusBottom(void) {
         C2D_DrawRectSolid(x, 202, Z_ROW, 77, 18, cPanel);
         TC(x + 38.5f, 204, 0.4f, b == 3 && musAuto ? cGold : cText, "%s", b == 3 ? (musAuto ? "Auto ON" : "Auto off") : bn[b]);
     }
-    TF(4, 224, 0.33f, 312, cDim, "A play/pause  X stop  Y auto-next  </> group  B back");
+    TF(4, 224, 0.33f, 312, cDim, "A play/pause  X stop  Y auto-next  left/right: group  B back");
 }
 
 static void musInput(u32 down, u32 rep) {
@@ -15690,7 +15690,7 @@ static void buildBreed(void) {
     int t = brSp;
     const char *tn = dexNameOf(t);
     gAdd(1, -1, "BREEDING HELPER");
-    gAdd(2, -1, "Press A, then Left/Right changes the Pokemon. Y: dex or A-Z order, X: next letter.");
+    gAdd(2, -1, "Press A, then left/right changes the Pokemon. Y: dex or A-Z order, X: next letter.");
     gAdd(1, -1, "#%03d %s", t, tn ? tn : "?");
     if (brG2[t] && brG2[t] != brG1[t]) gAdd(0, -1, "Egg groups: %s and %s", brGroup[brG1[t]], brGroup[brG2[t]]);
     else gAdd(0, -1, "Egg group: %s", brGroup[brG1[t]]);
@@ -17705,7 +17705,7 @@ static void drawDexBottom(void) {
         TF(6, 216, 0.34f, 308, cDim, "A: open / expand  SELECT: menu%s%s  B: back", dxSlotN[dxSel] > 0 ? "  Y: pic" : "", cs == 7 ? "  X: sort" : "");
         TF(6, 228, 0.34f, 308, cDim, "up/down: scroll   left/right: +-10   L/R: section");
     } else {
-        TF(6, 216, 0.34f, 308, cDim, "</>: page  A: open  SELECT: menu%s%s  B: back", dxSlotN[dxSel] > 0 ? "  Y: pic" : "", dxPage == 7 ? "  X: sort" : "");
+        TF(6, 216, 0.34f, 308, cDim, "left/right: page  A: open  SELECT: menu%s%s  B: back", dxSlotN[dxSel] > 0 ? "  Y: pic" : "", dxPage == 7 ? "  X: sort" : "");
         TF(6, 228, 0.34f, 308, cDim, "%d / %d  %s", dxPage + 1, DX_NP, dxPageName[dxPage]);
     }
 }
