@@ -1,3 +1,6 @@
+Version 2.7.2
+- Sync with phone: no more frozen screen when it starts. A "Sync with phone" box shows right away with what is happening (getting ready, finding the phone, sending, with its progress bar; B cancels). The pairing code is remembered and no longer typed each time, so the system keyboard only opens the first time; hold R when choosing Sync with phone to type a new code, or L to type the phone's address and code.
+
 Version 2.7.1
 - Sync with phone: the data files sent after a sync go to the same phone address the sync used (found on the Wi-Fi or typed), without looking for the phone again for each file.
 

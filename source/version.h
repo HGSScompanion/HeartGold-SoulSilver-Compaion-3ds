@@ -3,4 +3,4 @@
 #define APP_VER_MAJOR 2
 #define APP_VER_MINOR 7
 #define APP_VER_MICRO 1
-#define APP_VERSION   "2.7.1"
+#define APP_VERSION   "2.7.2"

@@ -369,7 +369,7 @@ PH_FN int phFindStep(PhSend *p) {
     }
     if (now < p->findEnd) return 0;
     if (p->fallback) { phConnectTo(p, p->fallback, p->port); return p->state == PH_FAIL ? -1 : 1; }
-    phFail(p, "Phone not found: is the phone app open on the same Wi-Fi? (Hold L to type its address)");
+    phFail(p, "Phone not found: same Wi-Fi? Phone app open? Hold R: new code, L: address");
     return -1;
 }
 
@@ -585,13 +585,16 @@ PH_FN void phCopy(char *d, size_t n, const char *s) {
     memcpy(d, s, l);
     d[l] = 0;
 }
-/* asks for the pairing code (pre-filled with the last one). The phone is found on the Wi-Fi by itself;
-   with L held the phone's address is asked first too (used when the phone is not found). 1 = confirmed */
+/* the pairing code: the remembered one is used without asking (the system keyboard takes a moment to open);
+   it is asked the first time, with R held (a new code) and with L held, which asks the phone's address too
+   (used when the phone is not found on the Wi-Fi). 1 = confirmed */
 PH_FN int phAsk(char *ip, size_t ipn, char *code, size_t cn) {
     char b[32];
     SwkbdState kb;
     hidScanInput();
-    if (hidKeysHeld() & KEY_L) {
+    u32 held = hidKeysHeld();
+    if (phParseCode(code) >= 0 && !(held & (KEY_L | KEY_R))) return 1;
+    if (held & KEY_L) {
         if (!ip[0]) {                                   /* first time: the 3DS's own network, e.g. "192.168.1." */
             unsigned long a = ntohl((uint32_t)phOwnIp());
             snprintf(ip, ipn, "%lu.%lu.%lu.", (a >> 24) & 255, (a >> 16) & 255, (a >> 8) & 255);

@@ -14985,8 +14985,17 @@ static int phoneApplySync(const unsigned char *p, unsigned long n);
 static int phoneMore(void);              /* after a good sync: 1 when a second transfer started (data the phone asked for) */
 static void phoneEnd(void) { phClose(&phS); phRelease(&phS); phBufFree(&phSync); phNetDown(); free(phImg); phImg = NULL; }
 static void phoneShow(void) { snprintf(phMsg, sizeof phMsg, "%s", phS.msg); statusMsg = phMsg; }
+static int phPrep = 0;                   /* > 0: frames until phoneStart, < 0: until phoneStart2 (a message is drawn first) */
+static long phPrepC = 0;
+static char phPrepIp[24];
+static void phoneStart(void);
 static void phoneSend(void) {
     if (!svGen) { statusMsg = "Read a save first: Sync from game cart"; return; }
+    snprintf(phMsg, sizeof phMsg, "Getting ready ...");
+    statusMsg = phMsg;
+    phPrep = 2;                          /* Wi-Fi, the keyboard and building the sync take a moment: show it first */
+}
+static void phoneStart(void) {
     const char *e = phNetUp();
     if (e) { statusMsg = e; return; }
     if (!phOwnIp()) { phNetDown(); statusMsg = "Wi-Fi is off or not connected"; return; }
@@ -14997,6 +15006,15 @@ static void phoneSend(void) {
     if (c < 0) { phNetDown(); statusMsg = "The pairing code is the 6 digits shown on the phone"; return; }
     mkdir(SAVE_ROOT "/3ds", 0777); mkdir(SAVE_DIR, 0777);
     phCfgSave(PH_CFG, ip, code);
+    snprintf(phMsg, sizeof phMsg, "Getting the sync ready ...");
+    statusMsg = phMsg;
+    phPrep = -2;                         /* draw that, then build the sync (the first time reads the data files) */
+    phPrepC = c;
+    snprintf(phPrepIp, sizeof phPrepIp, "%s", ip);
+}
+static void phoneStart2(void) {
+    long c = phPrepC;
+    const char *ip = phPrepIp;
     phBufFree(&phSync);
     if (!phoneBuildSync(&phSync)) { phBufFree(&phSync); phNetDown(); statusMsg = "Out of memory"; return; }
     PhBlock b[3] = { { 0, svGen, HG_GEN }, { SV_STO_OFF, svSto, SV_STO_SIZE }, { SV_HOF_OFF, svHof, SV_HOF_SIZE } };
@@ -15008,6 +15026,8 @@ static void phoneSend(void) {
 }
 /* every frame: 1 while syncing (the other input is ignored then; B cancels) */
 static int phoneTick(u32 down) {
+    if (phPrep > 0) { if (--phPrep == 0) phoneStart(); return 1; }
+    if (phPrep < 0) { if (++phPrep == 0) phoneStart2(); return 1; }
     if (!phBusy(&phS)) return 0;
     if (down & KEY_B) { phoneEnd(); phS.state = PH_OFF; statusMsg = "Not synced (cancelled)"; return 1; }
     phStep(&phS);
@@ -15025,6 +15045,20 @@ static int phoneTick(u32 down) {
     return 1;
 }
 static void phoneBar(float y) {
+    if (phPrep || phBusy(&phS)) {
+        float z = txZ;
+        C2D_DrawRectSolid(24, 64, 0.70f, 272, 74, cDark);
+        C2D_DrawRectSolid(24, 64, 0.71f, 272, 2, cGold);
+        txZ = 0.75f;
+        TC(160, 72, 0.46f, cGold, "SYNC WITH PHONE");
+        TF(36, 92, 0.38f, 248, cText, "%s", phMsg);
+        if (phS.state == PH_DATA) {
+            C2D_DrawRectSolid(36, 112, 0.72f, 248, 4, cPanel);
+            C2D_DrawRectSolid(36, 112, 0.73f, 2.48f * (float)phPercent(&phS), 4, cGold);
+        }
+        TC(160, 121, 0.34f, cDim, "%s", phPrep ? "One moment" : "B: cancel");
+        txZ = z;
+    }
     if (phS.state != PH_DATA) return;
     C2D_DrawRectSolid(6, y, Z_ROW, 308, 4, cPanel);
     C2D_DrawRectSolid(6, y, Z_MARK, 3.08f * (float)phPercent(&phS), 4, cGold);
@@ -15033,8 +15067,9 @@ static void phoneHelpTop(void) {
     TC(200, 52, 0.42f, cGold, "SYNC WITH PHONE");
     TC(200, 70, 0.36f, cText, "Sends your save, Story, ticks and marks to the phone");
     TC(200, 84, 0.36f, cText, "and takes back the ticks changed there.");
-    TC(200, 102, 0.34f, cDim, "Open the phone app, press A here, type its address and code.");
+    TC(200, 102, 0.34f, cDim, "Open the phone app and press A here (the first time: type its code).");
     TC(200, 116, 0.34f, cDim, "Same 2.4 GHz Wi-Fi (not a guest network), or the phone's hotspot.");
+    TC(200, 130, 0.32f, cDim, "Hold R when pressing A to type a new code, L to type the phone's address too.");
 }
 
 static void menuAct(int r) {
