@@ -14015,8 +14015,10 @@ static void mrAdd(u32 col, int hdr, int sp, const char *l, const char *fmt, ...)
 }
 
 static int mapPage(void) { return 10; }
+static void mapPick(int s);
 
 static int mapView = 0, mapPicVar = 0;     /* top screen: 0 wild Pokemon, 1 trainers, 2 items, 3 places, 4 picture */
+static int mapOv = 1;                      /* 1: the overview screen (name, buildings, wild Pokemon, counts) instead of one of the lists */
 #define MAP_VIEWS 5
 static const char *const mapViewName[MAP_VIEWS] = { "Wild Pokemon", "Trainers", "Items", "Places", "Picture" };
 /* entrance pictures (cell in the dungeon sheet) by location name */
@@ -14666,6 +14668,77 @@ static void dgSelect(int band) {
     }
     if (dgSheet) { dgImg = C2D_SpriteSheetGetImage(dgSheet, 0); dgOk = dgImg.tex != NULL; }
 }
+/* ---- overview: the same kind of screen the Diamond/Pearl/Platinum and Black/White apps open on ---- */
+static const char *mapKindName(int k) { return k == 0 ? "Town or city" : k == 1 ? "Route" : k == 2 ? "Cave, tower or landmark" : k == 3 ? "Sea route" : "Special area"; }
+static int mapGymOf(const char *city, char *o, size_t n) {
+    for (int g = 0; g != 16; g++) {
+        const char *ld = g < 8 ? johtoGym[g].leader : kantoGym[g - 8].leader, *cy = g < 8 ? johtoGym[g].city : kantoGym[g - 8].city, *ty = g < 8 ? johtoGym[g].type : kantoGym[g - 8].type;
+        if (!strcmp(cy, city)) { snprintf(o, n, "Gym: %s (%s)", ld, ty); return 1; }
+    }
+    return 0;
+}
+static void mapWrap(float x, float y, float sc, u32 col, const char *t, int per, int maxl) {
+    char buf[128];
+    int len = (int)strlen(t), pos = 0;
+    for (int l = 0; l != maxl && pos < len; l++) {
+        int n = len - pos < per ? len - pos : per;
+        if (pos + n < len) { int k = n; while (k > per / 2 && t[pos + k] != ' ') k--; if (t[pos + k] == ' ') n = k + 1; }
+        if (n > 127) n = 127;
+        memcpy(buf, t + pos, (size_t)n); buf[n] = 0;
+        if (l == maxl - 1 && pos + n < len && n > 3) { buf[n - 3] = '.'; buf[n - 2] = '.'; buf[n - 1] = '.'; }
+        TF(x, y + 13.0f * (float)l, sc, 380, col, "%s", buf);
+        pos += n;
+    }
+}
+static void mapWildSummary(const MapLoc *L, char *o, size_t n) {
+    static unsigned char seen[1024];
+    memset(seen, 0, sizeof seen);
+    int cnt = 0, shown = 0; size_t len = 0; o[0] = 0;
+    for (int i = L->first; i != L->first + L->n; i++) {
+        const MapEnc *e = &mapEnc[i]; int ver = e->vt & 3;
+        if (e->sp < 1 || e->sp >= (int)sizeof seen || seen[e->sp]) continue;
+        if (mapVer && ver != 3 && ver != mapVer) continue;
+        seen[e->sp] = 1; cnt++;
+        const char *nm = dexNameOf(e->sp);
+        if (shown < 12 && nm && len + 20 < n) { len += (size_t)snprintf(o + len, n - len, "%s%s", shown ? ", " : "", nm); shown++; }
+    }
+    if (cnt > shown && len + 16 < n) snprintf(o + len, n - len, "%sand %d more", shown ? " " : "", cnt - shown);
+}
+static void drawMapOverview(void) {
+    const MapLoc *L = &mapLoc[mapSel]; const MapInfo *I = &mapInfo[mapSel];
+    T(8, 1, 0.6f, cText, "MAP DATA");
+    TR(392, 6, 0.42f, cText, "%s  %s", L->region ? "Kanto" : "Johto", mapVer == 1 ? "HeartGold" : (mapVer == 2 ? "SoulSilver" : "HG + SS"));
+    TF(10, 30, 0.7f, 380, cGold, "%s", L->name);
+    char gym[64];
+    if (mapGymOf(L->name, gym, sizeof gym)) TF(12, 62, 0.4f, 376, cText, "%s   %s", mapKindName(L->kind), gym);
+    else TF(12, 62, 0.4f, 376, cDim, "%s", mapKindName(L->kind));
+    char b[200]; b[0] = 0; size_t bl = 0;
+    for (int i = I->b0; i != I->b0 + I->bn && bl + 30 < sizeof b; i++) bl += (size_t)snprintf(b + bl, sizeof b - bl, "%s%s", i != I->b0 ? ", " : "", mapBld[i]);
+    T(12, 80, 0.4f, cGold, "Buildings");
+    if (b[0]) mapWrap(12, 95, 0.38f, cText, b, 68, 2); else T(12, 95, 0.38f, cDim, "None listed");
+    char w[300]; mapWildSummary(L, w, sizeof w);
+    T(12, 126, 0.4f, cGold, "Wild Pokemon");
+    if (w[0]) mapWrap(12, 141, 0.38f, cText, w, 68, 3); else T(12, 141, 0.38f, cDim, "No wild Pokemon recorded here");
+    char tr[40];
+    if (I->tn && svGen) { int nb = 0; for (int i = I->t0; i != I->t0 + I->tn; i++) nb += evFlag(0x550 + mapTr[i].id); snprintf(tr, sizeof tr, "Trainers %d (%d beaten)", I->tn, nb); }
+    else snprintf(tr, sizeof tr, "Trainers %d", I->tn);
+    TF(12, 186, 0.42f, 376, cDim, "%s   Items %d   Hidden items %d", tr, I->in, I->hn);
+    if (worldN[mapSel]) TF(12, 204, 0.38f, 376, cGC, "A: the in-game map with every trainer, item and door");
+    TF(6, 224, 0.34f, 388, cDim, "D-pad: place   L/R: next place   X: lists   Y: version   B: back");
+}
+/* D-pad on the overview: the nearest place on the Town Map in that direction */
+static void mapMoveDir(int dx, int dy) {
+    int best = -1, bs = 1 << 30;
+    for (int k = 0; k != NUM_MAPLOC; k++) {
+        if (k == mapSel) continue;
+        int ax = mapLoc[k].x - mapLoc[mapSel].x, ay = mapLoc[k].y - mapLoc[mapSel].y;
+        int along = dx ? ax * dx : ay * dy, perp = dx ? (ay < 0 ? -ay : ay) : (ax < 0 ? -ax : ax);
+        if (along <= 0) continue;
+        int sc = along + 2 * perp;
+        if (sc < bs) { bs = sc; best = k; }
+    }
+    if (best >= 0) mapPick(best);
+}
 static void drawMapPicture(void) {
     const MapLoc *L = &mapLoc[mapSel];
     int cells[4], n = locPics(mapSel, cells);
@@ -14711,6 +14784,7 @@ static void drawMapTop(void) {
     C2D_SceneBegin(topT); curScrW = 400;
     headerBar(25);
     const MapLoc *L = &mapLoc[mapSel];
+    if (mapOv && !mapDetail) { drawMapOverview(); return; }
     TF(8, 1, 0.65f, 230, cText, "%s", L->name);
     if (mapDetail) { TC(250, 5, 0.42f, cGold, "Detail"); drawMapDetailTop(); return; }
     if (mapView) TC(250, 5, 0.42f, cGold, "%s", mapViewName[mapView]);
@@ -14766,8 +14840,9 @@ static void drawMapBottom(void) {
     C2D_DrawCircleSolid((float)S->x, (float)S->y + 26.0f, Z_MARK, 6, cText);
     C2D_DrawCircleSolid((float)S->x, (float)S->y + 26.0f, Z_FG, 4, cRed);
     TF(6, 212, 0.4f, 308, cText, "%s   (%d/%d)", S->name, mapSel + 1, NUM_MAPLOC);
-    TF(6, 226, 0.3f, 308, cDim, "left/right: place  X: %s  A: details  SELECT: %s  B: back",
-       mapViewName[(mapView + 1) % MAP_VIEWS], mapMissing ? "show all" : "only missing");
+    if (mapOv) TF(6, 226, 0.3f, 308, cDim, "D-pad: place  L/R: next  X: %s  A: details  B: back", mapViewName[0]);
+    else TF(6, 226, 0.3f, 308, cDim, "left/right: place  X: %s  A: details  SELECT: %s  B: back",
+       mapView == MAP_VIEWS - 1 ? "overview" : mapViewName[mapView + 1], mapMissing ? "show all" : "only missing");
 }
 
 static void mapPick(int s) {
@@ -14778,6 +14853,17 @@ static void mapPick(int s) {
 static void mapInput(u32 down, u32 rep) {
     if (mapDetail) { detailInput(down, rep); return; }
     int prev = mapSel;
+    if (mapOv) {
+        if (rep & KEY_RIGHT) mapMoveDir(1, 0);
+        if (rep & KEY_LEFT)  mapMoveDir(-1, 0);
+        if (rep & KEY_DOWN)  mapMoveDir(0, 1);
+        if (rep & KEY_UP)    mapMoveDir(0, -1);
+        if (down & KEY_R) mapPick(mapSel + 1);
+        if (down & KEY_L) mapPick(mapSel - 1);
+        if (down & KEY_X) { mapOv = 0; mapView = 0; mapScr = 0; mapCur = 0; }
+        if (down & KEY_A) detailEnter();
+        if (down & KEY_Y) mapVer = (mapVer + 1) % 3;
+    } else {
     if (rep & KEY_RIGHT) mapPick(mapSel + 1);
     if (rep & KEY_LEFT)  mapPick(mapSel - 1);
     if (mapView >= 1 && mapView <= 3 && nMr) {
@@ -14796,7 +14882,7 @@ static void mapInput(u32 down, u32 rep) {
         if (rep & KEY_DOWN)  mapScr++;
         if (rep & KEY_UP)    mapScr--;
     }
-    if (down & KEY_X) { mapView = (mapView + 1) % MAP_VIEWS; mapScr = 0; mapCur = 0; }
+    if (down & KEY_X) { if (mapView == MAP_VIEWS - 1) { mapOv = 1; mapView = 0; } else mapView++; mapScr = 0; mapCur = 0; }
     if (down & KEY_A) {
         if (mapView >= 1 && mapView <= 3 && mapCur < nMr && mapCur >= 0 && mr[mapCur].pk >= 0) detailEnterAt(&mr[mapCur]);
         else detailEnter();
@@ -14806,6 +14892,7 @@ static void mapInput(u32 down, u32 rep) {
     if ((down & KEY_Y) && mapView == 4) mapPicVar++;
     if ((down & KEY_SELECT) && mapView == 4) todCycle();
     if ((down & KEY_Y) && !mapView) { mapVer = (mapVer + 1) % 3; mapScr = 0; }
+    }
     if (down & KEY_TOUCH) {
         touchPosition t;
         hidTouchRead(&t);
@@ -15140,7 +15227,7 @@ static void filtAct(int r) {
     case 2: actDex(); break;
     case 3: actMusic(); break;
     case 4: filtOpen = 0; infoOpen = 1; infoSec = 6; infoMenu = 1; infoMenuRow = 0; storyDet = 0; infoDetail = 0; infoWp = 0; infoCur = infoScr = 0; infoBuild(); break;
-    case 5: filtOpen = 0; mapOpen = 1; mapBuild(); break;
+    case 5: filtOpen = 0; mapOpen = 1; mapOv = 1; mapBuild(); break;
     case 6: filtOpen = 0; menuOpen = 1; menuRow = 0; break;
     default: quitReq = 1; break;
     }
@@ -16437,7 +16524,7 @@ static void showMapTag(const char *mapTag, const char *evWhere, int ret) {
     int loc = evFindLoc(tag);
     if (loc < 0) { statusMsg = "No map spot for this one"; return; }
     mapPick(loc);
-    toolOpen = 0; infoOpen = 0; mapOpen = 1; evRet = ret; mapView = 3;
+    toolOpen = 0; infoOpen = 0; mapOpen = 1; mapOv = 0; evRet = ret; mapView = 3;
     if (worldN[loc]) {
         detailEnter();
         if (bar) for (int f = 0; f != worldN[loc]; f++) if (wLow(worldEnt[worldFirst[loc] + f].lab, bar)) { worldVar = f; wFilter = 0; wFirstSel(); break; }
@@ -18891,7 +18978,7 @@ static void homeAct(int r) {
     case 0: homeOpen = 0; dxOpenScreen(); break;
     case 1: homeOpen = 0; dxOpenScreen(); if (dxBin) { dxHomeRet = 1; dxAux = 1; dxAuxId = 0; dxCur = 0; dxPgScr = 0; dxBuildAux(); } break;
     case 2: homeOpen = 0; dxOpenScreen(); if (dxBin) { dxHomeRet = 1; dxAux = 3; dxAuxId = 0; dxCur = 0; dxPgScr = 0; dxBuildAux(); } break;
-    case 3: homeOpen = 0; mapOpen = 1; mapBuild(); break;
+    case 3: homeOpen = 0; mapOpen = 1; mapOv = 1; mapBuild(); break;
     case 4: homeOpen = 0; toolOpenScreen(1); break;
     case 5: homeOpen = 0; musOpenScreen(); break;
     case 6: homeOpen = 0; infoOpen = 1; infoSec = 6; infoMenu = 1; infoMenuRow = 0; storyDet = 0; infoDetail = 0; infoWp = 0; infoCur = infoScr = 0; infoBuild(); break;

@@ -1,3 +1,7 @@
+Version 2.10.0
+- Map data now opens on an overview like the other two apps: place name, region and gym, the buildings, the wild Pokemon, and how many trainers (and how many you have beaten), items and hidden items are there
+- X steps through the old lists and back to the overview; A still opens the in-game map of the place
+
 Version 2.9.2
 - Ability Dex: every ability page now has an IN DETAIL section under the description, with the exact numbers and the special cases (for example what infatuation does for Cute Charm, what Sturdy blocks, which abilities change wild encounters).
 
