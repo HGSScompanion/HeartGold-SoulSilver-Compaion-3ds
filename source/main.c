@@ -491,7 +491,9 @@ static int planSpd = 10;        /* steps per day in thousands (1..50); 0 = measu
 static int planRow = 0;         /* selected row on the planner screen */
 static int wattStepIdx = 2;     /* LEFT/RIGHT change the watts by wattSteps[wattStepIdx] */
 static int planDirty = 0;
-static int theme = 0;           /* 0 dark, 1 light */
+static int theme = 0;           /* 0 auto (follows the game), 1 HeartGold, 2 SoulSilver, 3 Classic */
+static void themeApply(void);
+static const char *themeLabel(void);
 static int bigText = 0;         /* 1: larger text */
 static int menuOpen = 0, menuRow = 0;
 static int autoSync = 0;                              /* read the cartridge when the app starts */
@@ -705,7 +707,7 @@ static void loadGame(void) {
         unsigned char ext[3];
         ok = fread(ext, 1, 3, f) == 3 && ext[2] <= MAX_HIST;
         if (ok) {
-            theme = ext[0] ? 1 : 0;
+            theme = ext[0] < 4 ? ext[0] : 0;
             bigText = ext[1] ? 1 : 0;
             nHist = 0;
             for (int h = 0; h != ext[2]; h++) {
@@ -1195,7 +1197,7 @@ static u32 cBg, cBg2, cPanel, cRow, cSel, cCursor, cRed, cRed2, cText, cDim,
 static void initColors(void) {
     cOn  = RGB(0xf8, 0xf8, 0xf8);      /* text on red / green fills */
     cInk = RGB(0x14, 0x16, 0x1f);
-    if (theme) {
+    if (0) {
         cBg     = RGB(0xe9, 0xec, 0xf3);
         cBg2    = RGB(0xdf, 0xe3, 0xed);
         cPanel  = RGB(0xd2, 0xd7, 0xe4);
@@ -1234,6 +1236,7 @@ static void initColors(void) {
     }
     cRed  = RGB(0xd8, 0x2f, 0x3f);
     cRed2 = RGB(0x8e, 0x1c, 0x2b);
+    themeApply();
 }
 
 static u32 groupCol(char g) { return g == 'A' ? cGA : (g == 'B' ? cGB : cGC); }
@@ -1353,7 +1356,7 @@ static void drawItem(const char *name, float x, float y, float size, float alpha
 static void chip(float x, float y, char g) {
     C2D_DrawRectSolid(x, y, Z_MARK, 12, 12, groupCol(g));
     char s[2] = { g, 0 };
-    tx(2, x + 6, y - 1, 0.4f, 0, theme ? cOn : cInk, "%s", s);
+    tx(2, x + 6, y - 1, 0.4f, 0, cInk, "%s", s);
 }
 
 static void pill(float x, float y, float w, u32 col, const char *label) {
@@ -2286,7 +2289,7 @@ static void drawBottomMenu(void) {
         C2D_DrawRectSolid(2, y, Z_ROW, 316, 15, r == menuRow ? cCursor : cPanel);
         T(10, y, 0.42f, cText, "%s", lbl[r]);
         switch (r) {
-        case 0: snprintf(v, sizeof(v), "< %s >", theme ? "Light" : "Dark"); break;
+        case 0: snprintf(v, sizeof(v), "< %s >", themeLabel()); break;
         case 1: snprintf(v, sizeof(v), "< %s >", bigText ? "Large" : "Normal"); break;
         case 2: snprintf(v, sizeof(v), "< %s >", musicOn ? "ON" : "OFF"); break;
         case 3: snprintf(v, sizeof(v), "%d entries  >", nHist); break;
@@ -14961,7 +14964,7 @@ static void autoSave(void) {
 
 static void menuAct(int r) {
     switch (r) {
-    case 0: theme = !theme; initColors(); saveGame(); break;
+    case 0: theme = (theme + 1) % 4; initColors(); saveGame(); break;
     case 1: bigText = !bigText; saveGame(); break;
     case 2: musicOn = !musicOn; musicApply(); saveGame(); break;
     case 3: logOpen = 1; logSel = 0; break;
@@ -16900,6 +16903,24 @@ static void dxTop(const char *fmt, ...) {
 #define DX_MARKS SAVE_DIR "/dexmarks.cfg"
 static u8 dxMark[494];            /* bit 0 want to catch, bit 1 on my team */
 static int dxMyVer = 0;           /* 0 either, 1 HeartGold, 2 SoulSilver */
+static int themeEff(void) {
+    if (theme >= 1 && theme <= 3) return theme - 1;
+    if (dxMyVer >= 1 && dxMyVer <= 2) return dxMyVer - 1;
+    return 2;
+}
+static const char *themeLabel(void) {
+    static char b[32];
+    static const char *const nm[3] = { "HeartGold", "SoulSilver", "Classic" };
+    if (theme) snprintf(b, sizeof b, "%s", nm[theme - 1]); else snprintf(b, sizeof b, "Auto: %s", nm[themeEff()]);
+    return b;
+}
+static void themeApply(void) {
+    switch (themeEff()) {
+    case 0: cRed = RGB(0xc9, 0x96, 0x2a); cRed2 = RGB(0x8c, 0x65, 0x16); cCursor = RGB(0x8a, 0x6a, 0x2a); break;
+    case 1: cRed = RGB(0x8d, 0x9b, 0xb5); cRed2 = RGB(0x5a, 0x67, 0x85); cCursor = RGB(0x56, 0x65, 0x8a); break;
+    default: break;
+    }
+}
 static int dxMarksLoaded = 0;
 static void dxMarksLoad(void) {
     if (dxMarksLoaded) return;
@@ -17913,6 +17934,7 @@ int main(void) {
         hidScanInput();
         u32 down = hidKeysDown();
         u32 rep  = repeatKeys(down, hidKeysHeld());
+        { static int lastTh = -9; int k = themeEff(); if (k != lastTh) { lastTh = k; initColors(); } }
 
         if (down & KEY_START) {                 /* START opens / closes the HOME hub */
             if (homeOpen) { }

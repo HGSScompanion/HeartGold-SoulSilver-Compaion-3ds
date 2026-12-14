@@ -1,3 +1,6 @@
+Version 2.0.11
+- No more light mode. Themes now match your game: Settings has Theme: Auto (follows My game version), HeartGold, SoulSilver or Classic.
+
 2.0.10
 - The version number shows in the top right of the main menu, also when a save is loaded.
 
