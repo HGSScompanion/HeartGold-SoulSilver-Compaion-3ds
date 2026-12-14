@@ -17695,6 +17695,7 @@ static void drawHomeTop(void) {
     C2D_SceneBegin(topT); curScrW = 400;
     headerBar(25);
     T(8, 1, 0.7f, cText, "HOME");
+    TR(392, 5, 0.5f, cText, "v" APP_VERSION);
     TC(200, 30, 0.75f, cGold, "HeartGold and SoulSilver");
     TC(200, 56, 0.75f, cGold, "Companion");
     TC(200, 88, 0.38f, cDim, "Pokedex  -  map  -  events  -  music  -  save tools");

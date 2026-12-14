@@ -1,0 +1,1 @@
+- version in top right of the main menu; dppt Settings screen (1.2.0)

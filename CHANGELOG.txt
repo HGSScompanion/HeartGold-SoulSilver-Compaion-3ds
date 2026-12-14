@@ -1,3 +1,6 @@
+2.0.10
+- The version number shows in the top right of the main menu, also when a save is loaded.
+
 2.0.9
 - Rainbow LED flash runs three times slower (each colour cycle takes 3x as long).
 
