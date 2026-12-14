@@ -16173,6 +16173,59 @@ static void toolCatOpen(int k) {
     toolSel = 0; for (int i = 0; i != nGItems; i++) if (gItems[i].page >= 0) { toolSel = gItems[i].page; break; }
     toolRead = 0; toolScr = 0; toolBuild();
 }
+/* ---- Natures page: the same layout in all three apps (what each nature raises, lowers, likes and dislikes) ---- */
+#define NAT_ROWS 26                     /* the heading row and the 25 natures */
+static int natCur = 0, natScr = 0;
+static void natFix(void) {
+    if (natCur < 0) natCur = 0;
+    if (natCur >= NAT_ROWS) natCur = NAT_ROWS - 1;
+    if (natCur < natScr) natScr = natCur;
+    if (natCur >= natScr + 9) natScr = natCur - 8;
+    if (natScr < 0) natScr = 0;
+}
+static void natInput(u32 down, u32 rep) {      /* B is handled by the caller */
+    (void)down;
+    if (rep & KEY_DOWN) natCur = natCur >= NAT_ROWS - 1 ? 0 : natCur + 1;        /* one step past either end wraps around */
+    if (rep & KEY_UP) natCur = natCur <= 0 ? NAT_ROWS - 1 : natCur - 1;
+    if (rep & KEY_RIGHT) natCur += 9;
+    if (rep & KEY_LEFT) natCur -= 9;
+    natFix();
+}
+static void natDrawTop(void) {                 /* the caller draws the title */
+    static const char *const st[5] = { "Atk", "Def", "Spe", "SpA", "SpD" };
+    static const char *const fl[5] = { "Spicy", "Sour", "Sweet", "Dry", "Bitter" };
+    static const char *const hd[4] = { "raises", "lowers", "likes", "dislikes" };
+    static const float xs[4] = { 134, 190, 246, 316 };
+    TR(392, 6, 0.4f, cDim, "%d / %d", natCur + 1, NAT_ROWS);
+    natFix();
+    for (int i = 0; i != 9 && natScr + i < NAT_ROWS; i++) {
+        int k = natScr + i, n = k - 1;
+        float y = 30.0f + (float)i * 20;
+        if (k == 0) {
+            C2D_DrawRectSolid(2, y - 1, Z_ROW, 396, 20, cPanel);
+            TF(10, y, 0.45f, 118, cGold, "NATURE");
+            for (int c = 0; c != 4; c++) TF(xs[c], y, 0.4f, c < 3 ? xs[c + 1] - xs[c] - 3 : 76, cDim, "%s", hd[c]);
+            continue;
+        }
+        if (k == natCur) C2D_DrawRectSolid(2, y - 1, Z_ROW, 396, 20, cCursor);
+        TF(10, y, 0.45f, 118, cText, "%s", natureNames[n]);
+        int up = n / 5, dn = n % 5;
+        if (up == dn) { TRF(392, y, 0.4f, 200, cText, "no change"); continue; }
+        char b[8];
+        snprintf(b, sizeof b, "+%s", st[up]); TF(xs[0], y, 0.4f, xs[1] - xs[0] - 3, cGC, "%s", b);
+        snprintf(b, sizeof b, "-%s", st[dn]); TF(xs[1], y, 0.4f, xs[2] - xs[1] - 3, cText, "%s", b);
+        TF(xs[2], y, 0.4f, xs[3] - xs[2] - 3, cText, "%s", fl[up]);
+        TF(xs[3], y, 0.4f, 76, cText, "%s", fl[dn]);
+    }
+    TF(6, 214, 0.34f, 388, cDim, "up/down: scroll   left/right: +-9   B: back");
+}
+static void natDrawBottom(void) {              /* under the caller's title bar */
+    TF(8, 40, 0.4f, 304, cText, "A nature raises one stat by 10% and");
+    TF(8, 56, 0.4f, 304, cText, "lowers another by 10%.");
+    TF(8, 78, 0.36f, 304, cDim, "Hardy, Docile, Serious, Bashful and");
+    TF(8, 92, 0.36f, 304, cDim, "Quirky change nothing.");
+    TF(6, 214, 0.34f, 308, cDim, "B: back to the page list");
+}
 static void drawToolTop(void) {
     C2D_TargetClear(topT, cBg);
     C2D_SceneBegin(topT); curScrW = 400;
@@ -16191,6 +16244,7 @@ static void drawToolTop(void) {
     }
     if (evDet) { drawEvDetail(); return; }
     TF(8, 1, 0.7f, 380, cText, "%s", gp[toolSel].name);
+    if (gp[toolSel].dyn == 8) { natDrawTop(); return; }
     if (gp[toolSel].dyn == 6 || gp[toolSel].dyn == 7) { tmDrawList(); return; }
     for (int r = 0; r != TOOL_LINES; r++) {
         int k = toolScr + r;
@@ -16271,6 +16325,7 @@ static void drawToolBottom(void) {
         TF(4, 214, 0.32f, 312, cDim, "up/down: pick a category   A: open   B: back");
         return;
     }
+    if (toolRead && gp[toolSel].dyn == 8) { natDrawBottom(); return; }
     if (toolRead && (gp[toolSel].dyn == 6 || gp[toolSel].dyn == 7)) { tmDrawDetail(); return; }
     int cur = toolItemIdx(), rows = 10;
     if (cur < toolListScr) toolListScr = cur;
@@ -16446,6 +16501,8 @@ static void toolInput(u32 down, u32 rep) {
             if (down & KEY_A) { evBuild(toolCur); evDet = 1; }
             if (down & KEY_X) { evBuild(toolCur); evShowMap(); }
         }
+    } else if (toolRead && gp[toolSel].dyn == 8) {
+        natInput(down, rep);
     } else if (toolRead && gp[toolSel].dyn == 4) {
         int d = 0;
         if (rep & KEY_RIGHT) d = 1;
@@ -16469,9 +16526,9 @@ static void toolInput(u32 down, u32 rep) {
     } else {
         if (rep & KEY_DOWN) toolMove(1);
         if (rep & KEY_UP) toolMove(-1);
-        if (down & KEY_A) toolRead = 1;
+        if (down & KEY_A) { toolRead = 1; if (gp[toolSel].dyn == 8) natCur = natScr = 0; }
     }
-    if (!(toolRead && gp[toolSel].dyn == 4)) {
+    if (!(toolRead && (gp[toolSel].dyn == 4 || gp[toolSel].dyn == 8))) {
         if (rep & KEY_RIGHT) toolScr += TOOL_LINES - 1;
         if (rep & KEY_LEFT) toolScr -= TOOL_LINES - 1;
     }

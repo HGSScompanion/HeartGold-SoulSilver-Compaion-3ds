@@ -1,3 +1,6 @@
+Version 2.9.0
+- New Natures page in Tools (Move and ability data): what each nature raises and lowers, and the flavors it likes and dislikes, in a scrolling list.
+
 Version 2.8.0
 - Living Dex: a Pokemon you have not stored now shows how to get it from what you have. Evolve (blue): you store 2 or more of an earlier stage in its line, so a spare can evolve into it (when one spare would have to cover several missing Pokemon, it says so, e.g. "1 for 2"). Breed (orange): you store a member of its family that can have Eggs, so breed it and evolve the one that hatches (it says when a Ditto or an incense is needed). Stored ones stay green; full boxes are green too. The still-needed list shows Evolve first, then Breed, then the rest easiest first; its "Show" row (A) shows only Evolve, only Breed or only the missing ones. The box pages use the same colours and texts.
 
