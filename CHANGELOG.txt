@@ -1,3 +1,6 @@
+Version 2.0.13
+- TM availability is now part of TMs and HMs. The top screen lists every TM and HM with Renewable or Not renewable beside the name. The bottom screen shows every place you can get the selected one: shops, Game Corner prizes, item balls, hidden items, gifts and rewards, BP and Pokewalker courses.
+
 Version 2.0.12
 - L/R no longer page or switch tabs anywhere. Use the D-pad instead; the tab bar is on touch.
 - Maps: L/R zoom in and out. Y changes the marker filter.

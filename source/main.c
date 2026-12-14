@@ -15843,6 +15843,7 @@ static void buildNextActions(void) {
     gAdd(2, 0, "Check Daily and weekly events on the main menu for today.");
 }
 
+static void tmBuildIdx(void);
 static void toolBuild(void) {
     nGl = 0; gDynN = 0;
     if (!gBin) return;
@@ -15886,6 +15887,7 @@ static void toolBuild(void) {
             p += 4 + strlen(tx) + 1;
         }
     }
+    if (g->dyn == 6) tmBuildIdx();
     if (toolScr > nGl - 1) toolScr = nGl > 0 ? nGl - 1 : 0;
     if (toolScr < 0) toolScr = 0;
 }
@@ -15943,6 +15945,78 @@ static u32 gStyleCol(int st) {
         default: return cText;
     }
 }
+/* ---- TMs and HMs (dyn 6): list on the top screen with Renewable / Not renewable, every source on the bottom screen ---- */
+static int tmIdx[128], nTm = 0, tmSel = 0, tmTop = 0;
+static void tmBuildIdx(void) {
+    nTm = 0;
+    for (int i = 0; i != nGl && nTm < 128; i++)
+        if (gl[i].st == 1 && (gl[i].t[0] == 'T' || gl[i].t[0] == 'H') && gl[i].t[1] == 'M' && gl[i].t[2] >= '0' && gl[i].t[2] <= '9') tmIdx[nTm++] = i;
+    if (tmSel >= nTm) tmSel = nTm ? nTm - 1 : 0;
+}
+static void tmMove(int d) {
+    if (!nTm) return;
+    if (d == 1 && tmSel == nTm - 1) tmSel = 0;
+    else if (d == -1 && tmSel == 0) tmSel = nTm - 1;
+    else { tmSel += d; if (tmSel < 0) tmSel = 0; if (tmSel >= nTm) tmSel = nTm - 1; }
+    if (tmSel < tmTop) tmTop = tmSel;
+    if (tmSel >= tmTop + TOOL_LINES) tmTop = tmSel - TOOL_LINES + 1;
+    if (tmTop < 0) tmTop = 0;
+}
+static int tmRenewable(int k) { const char *sep = strchr(gl[k].t, '\1'); return sep && sep[1] == 'R'; }
+static void tmName(int k, char *o, size_t n) {
+    const char *sep = strchr(gl[k].t, '\1');
+    size_t l = sep ? (size_t)(sep - gl[k].t) : strlen(gl[k].t);
+    if (l > n - 1) l = n - 1;
+    memcpy(o, gl[k].t, l); o[l] = 0;
+}
+static void tmDrawList(void) {
+    for (int r = 0; r != TOOL_LINES; r++) {
+        int i = tmTop + r;
+        if (i >= nTm) break;
+        float y = 28.0f + (float)r * 12.4f;
+        char nm[48];
+        tmName(tmIdx[i], nm, sizeof nm);
+        if (i == tmSel) C2D_DrawRectSolid(0, y - 1, Z_ROW, 396, 13, cSel);
+        TF(8, y, 0.36f, 250, i == tmSel ? cText : cDim, "%s", nm);
+        int rn = tmRenewable(tmIdx[i]);
+        TRF(392, y, 0.34f, 120, rn ? cGC : cGold, "%s", rn ? "Renewable" : "Not renewable");
+    }
+    if (nTm > TOOL_LINES) {
+        float h = 205.0f * (float)TOOL_LINES / (float)nTm, y0 = 28.0f + 205.0f * (float)tmTop / (float)nTm;
+        C2D_DrawRectSolid(397, y0, Z_MARK, 3, h < 6 ? 6 : h, cDim);
+    }
+}
+static void tmDrawDetail(void) {
+    if (!nTm) return;
+    int k = tmIdx[tmSel];
+    char nm[48];
+    tmName(k, nm, sizeof nm);
+    int rn = tmRenewable(k);
+    TF(8, 30, 0.46f, 304, cGold, "%s", nm);
+    TF(8, 48, 0.38f, 304, rn ? cGC : cDim, "%s", rn ? "Renewable: you can get more copies later." : "Not renewable: only the copies listed here exist.");
+    float y = 66.0f;
+    for (int i = k + 1; i < nGl && gl[i].st != 1 && y < 205.0f; i++) {
+        const char *t = gl[i].t;
+        float x = 8;
+        if (gl[i].flag) { int d = gFlagSet(gl[i].flag); TF(8, y, 0.34f, 24, d ? cGC : cDim, "%s", d ? "[x]" : "[ ]"); x = 30; }
+        size_t len = strlen(t), pos = 0;
+        int per = gl[i].flag ? 46 : 52;
+        while (pos < len && y < 205.0f) {
+            size_t n = len - pos < (size_t)per ? len - pos : (size_t)per;
+            if (pos + n < len) { size_t q = n; while (q > (size_t)per / 2 && t[pos + q] != ' ') q--; if (t[pos + q] == ' ') n = q + 1; }
+            char buf[64];
+            if (n > sizeof buf - 1) n = sizeof buf - 1;
+            memcpy(buf, t + pos, n); buf[n] = 0;
+            TF(x, y, 0.36f, 312 - x, gl[i].st == 2 ? cDim : cText, "%s%s", pos ? "  " : "", buf);
+            y += 12.5f; pos += n;
+        }
+    }
+    TF(8, 214, 0.34f, 304, cDim, "up/down: choose   left/right: jump 10   B: back");
+}
+static const char *tmTitle(void) {
+    if (toolRead && gBin && gp[toolSel].dyn == 6 && nTm) { static char b[48]; tmName(tmIdx[tmSel], b, sizeof b); return b; }
+    return toolMode == 1 ? "DAILY AND WEEKLY EVENTS" : "TOOLS";
+}
 static void drawToolTop(void) {
     C2D_TargetClear(topT, cBg);
     C2D_SceneBegin(topT); curScrW = 400;
@@ -15950,6 +16024,7 @@ static void drawToolTop(void) {
     if (!gBin) { T(8, 1, 0.7f, cText, "TOOLS"); TC(200, 110, 0.42f, cDim, "%s", statusMsg[0] ? statusMsg : gErr); return; }
     if (evDet) { drawEvDetail(); return; }
     TF(8, 1, 0.7f, 380, cText, "%s", gp[toolSel].name);
+    if (gp[toolSel].dyn == 6) { tmDrawList(); return; }
     for (int r = 0; r != TOOL_LINES; r++) {
         int k = toolScr + r;
         if (k >= nGl) break;
@@ -16008,7 +16083,7 @@ static void drawToolTop(void) {
 }
 static void drawToolBottom(void) {
     C2D_DrawRectSolid(0, 0, Z_PANEL, 320, 24, cRed);
-    TC(160, 3, 0.5f, cText, toolMode == 1 ? "DAILY AND WEEKLY EVENTS" : "TOOLS");
+    TC(160, 3, 0.5f, cText, "%s", tmTitle());
     if (!gBin) { TF(8, 40, 0.42f, 304, cDim, "%s", statusMsg[0] ? statusMsg : gErr); TF(8, 220, 0.36f, 304, cDim, "B: back"); return; }
     if (evDet) {
         TF(8, 40, 0.42f, 304, cText, "%s", evDetLine >= 0 && gl[evDetLine].ck && gDone(&gl[evDetLine]) ? "[x] Done" : "[ ] Not done yet");
@@ -16018,6 +16093,7 @@ static void drawToolBottom(void) {
         TF(8, 130, 0.4f, 304, cDim, "B: back to the list");
         return;
     }
+    if (toolRead && gp[toolSel].dyn == 6) { tmDrawDetail(); return; }
     int cur = toolItemIdx(), rows = 10;
     if (cur < toolListScr) toolListScr = cur;
     if (cur >= toolListScr + rows) toolListScr = cur - rows + 1;
@@ -16033,7 +16109,7 @@ static void drawToolBottom(void) {
             TF(16, y + 2, 0.4f, 296, k == cur ? cText : cDim, "%s", gp[gItems[k].page].name);
         }
     }
-    TF(4, 214, 0.32f, 312, cDim, toolRead ? (gTickPg ? "up/down: choose  A: details  Y: tick  X: map  L/R: heading  B: back" : gp[toolSel].dyn == 4 ? "left/right: Pokemon  Y: dex/A-Z order  X: next letter" : "up/down: scroll   left/right: page   X/Y: next/prev heading") : "up/down: page   A: read   </>: group   B: back");
+    TF(4, 214, 0.32f, 312, cDim, toolRead ? (gTickPg ? "up/down: choose  A: details  Y: tick  X: map  L/R: heading  B: back" : gp[toolSel].dyn == 6 ? "up/down: choose a TM or HM   left/right: jump 10   B: back" : gp[toolSel].dyn == 4 ? "left/right: Pokemon  Y: dex/A-Z order  X: next letter" : "up/down: scroll   left/right: page   X/Y: next/prev heading") : "up/down: page   A: read   </>: group   B: back");
     TF(4, 226, 0.32f, 312, cDim, "Circle Pad also scrolls the text");
 }
 static void toolHeading(int dir) {
@@ -16192,6 +16268,11 @@ static void toolInput(u32 down, u32 rep) {
         if (down & KEY_X) { brAlpha = 1; brLetter(1); toolScr = 0; toolBuild(); }
         if (rep & KEY_DOWN) toolScr++;
         if (rep & KEY_UP) toolScr--;
+    } else if (toolRead && gp[toolSel].dyn == 6) {
+        if (rep & KEY_DOWN) tmMove(1);
+        if (rep & KEY_UP) tmMove(-1);
+        if (rep & KEY_RIGHT) { tmSel += 10; if (tmSel >= nTm) tmSel = nTm - 1; tmMove(0); }
+        if (rep & KEY_LEFT) { tmSel -= 10; if (tmSel < 0) tmSel = 0; tmMove(0); }
     } else if (toolRead) {
         if (rep & KEY_DOWN) toolScr++;
         if (rep & KEY_UP) toolScr--;
