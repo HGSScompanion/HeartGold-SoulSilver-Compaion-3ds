@@ -13,7 +13,6 @@
 #define PHONESEND_H
 #include <errno.h>
 #include <fcntl.h>
-#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,6 +53,7 @@ typedef struct {
     unsigned char rep[84];
     int repLen;
     unsigned long long t;       /* deadline of the current step */
+    struct sockaddr_in sa;      /* the phone */
     char msg[96];               /* what to show: progress, the phone's answer or the error */
 } PhSend;
 
@@ -119,6 +119,8 @@ PH_FN int phErrFail(PhSend *p, int e) {
     if (e == ECONNREFUSED) return phFail(p, "The phone did not answer: open Receive in the phone app");
     if (e == ENETUNREACH || e == EHOSTUNREACH) return phFail(p, "Can't reach that address: same Wi-Fi as the phone?");
     if (e == ETIMEDOUT) return phFail(p, "No answer from the phone: same Wi-Fi? Address right?");
+    if (e == ENETDOWN) return phFail(p, "Wi-Fi is off or not connected");
+    if (e == ECONNRESET || e == ENOTCONN || e == EPIPE) return phFail(p, "The phone closed the connection");
     char m[80]; snprintf(m, sizeof m, "Could not connect (error %d): same Wi-Fi as the phone?", e); return phFail(p, m);
 }
 
@@ -142,12 +144,10 @@ PH_FN int phStart(PhSend *p, const char *ip, int port, unsigned long code, int a
     p->sock = socket(AF_INET, SOCK_STREAM, 0);
     if (p->sock < 0) return phFail(p, "Could not open a network socket");
     fcntl(p->sock, F_SETFL, fcntl(p->sock, F_GETFL, 0) | O_NONBLOCK);
-    struct sockaddr_in sa;
-    memset(&sa, 0, sizeof sa);
-    sa.sin_family = AF_INET; sa.sin_port = htons((unsigned short)port); sa.sin_addr.s_addr = (uint32_t)addr;
+    p->sa.sin_family = AF_INET; p->sa.sin_port = htons((unsigned short)port); p->sa.sin_addr.s_addr = (uint32_t)addr;
     snprintf(p->msg, sizeof p->msg, "Connecting to %s ...   B: cancel", ip);
     p->t = phNowMs() + PH_CONNECT_MS;
-    if (connect(p->sock, (struct sockaddr *)&sa, sizeof sa) == 0) return p->state = PH_HEADER;
+    if (connect(p->sock, (struct sockaddr *)&p->sa, sizeof p->sa) == 0) return p->state = PH_HEADER;
     if (errno != EINPROGRESS && errno != EWOULDBLOCK && errno != EALREADY) return phErrFail(p, errno);
     return p->state = PH_CONNECT;
 }
@@ -176,18 +176,18 @@ PH_FN void phReplyMsg(PhSend *p) {
 /* one frame of work; returns the state (PH_OK / PH_FAIL when finished) */
 PH_FN int phStep(PhSend *p) {
     switch (p->state) {
-    case PH_CONNECT: {
-        struct pollfd pf = { p->sock, POLLOUT, 0 };
-        int r = poll(&pf, 1, 0);
-        if (r > 0 && (pf.revents & (POLLOUT | POLLERR | POLLHUP))) {
-            int err = 0; socklen_t el = sizeof err;
-            if (getsockopt(p->sock, SOL_SOCKET, SO_ERROR, &err, &el) != 0) err = 0;
-            if (err) return phErrFail(p, err);
-            if (pf.revents & (POLLERR | POLLHUP)) return phErrFail(p, ECONNREFUSED);
-            p->state = PH_HEADER;
-        } else if (phNowMs() > p->t) return phErrFail(p, ETIMEDOUT);
-        else return p->state;
-    }   /* FALLTHROUGH: connected */
+    case PH_CONNECT:
+        /* Is the connection up? connect() again: done = EISCONN, still trying = EALREADY / EINPROGRESS.
+           (poll + SO_ERROR is not used: on the 3DS SO_ERROR gives the console's own error numbers,
+           e.g. 26 = "in progress", and the first test build failed with "error 26".) */
+        if (connect(p->sock, (struct sockaddr *)&p->sa, sizeof p->sa) != 0 && errno != EISCONN) {
+            int e = errno;
+            if (e != EALREADY && e != EINPROGRESS && e != EAGAIN && e != EWOULDBLOCK && e != EINTR) return phErrFail(p, e);
+            if (phNowMs() > p->t) return phErrFail(p, ETIMEDOUT);
+            return p->state;
+        }
+        p->state = PH_HEADER;
+        /* FALLTHROUGH: connected */
     case PH_HEADER:
         while (p->hdrSent < p->hdrLen) {
             int n = (int)send(p->sock, p->hdr + p->hdrSent, (size_t)(p->hdrLen - p->hdrSent), MSG_NOSIGNAL);
